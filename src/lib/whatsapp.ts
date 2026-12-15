@@ -69,8 +69,39 @@ export async function markReadOnWhatsApp(messageId: string) {
 }
 
 /** The connected number, as Meta shows it. Used by Logins -> Check connections. */
-export const waPhoneInfo = () => graph<{ display_phone_number: string; verified_name: string; quality_rating?: string }>(
-  `${process.env.WHATSAPP_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,quality_rating`);
+export type WaPhoneInfo = {
+  display_phone_number: string; verified_name: string; quality_rating?: string;
+  platform_type?: string; // CLOUD_API when the number is on the Cloud API
+  is_on_biz_app?: boolean; // true = coexistence: still used in the WhatsApp Business app on the phone
+  status?: string; code_verification_status?: string; messaging_limit_tier?: string;
+};
+export async function waPhoneInfo(): Promise<WaPhoneInfo> {
+  const id = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  try {
+    return await graph<WaPhoneInfo>(`${id}?fields=display_phone_number,verified_name,quality_rating,platform_type,is_on_biz_app,status,code_verification_status,messaging_limit_tier`);
+  } catch {
+    // Older API versions don't know every field; the basics are enough.
+    return graph<WaPhoneInfo>(`${id}?fields=display_phone_number,verified_name,quality_rating`);
+  }
+}
+
+/** Is this app (the one the access token belongs to) subscribed to the WhatsApp account's webhooks? */
+export async function waWebhookSubscribed(): Promise<{ subscribed: boolean; appName: string | null }> {
+  const waba = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+  if (!waba) return { subscribed: false, appName: null };
+  const [app, subs] = await Promise.all([
+    graph<{ id: string; name: string }>('app'),
+    graph<{ data: { whatsapp_business_api_data?: { id: string; name?: string } }[] }>(`${waba}/subscribed_apps`),
+  ]);
+  return { subscribed: subs.data.some((d) => d.whatsapp_business_api_data?.id === app.id), appName: app.name };
+}
+
+/** Sends this WhatsApp account's messages to the app's webhook (the dashboard). */
+export async function waSubscribeWebhooks() {
+  const waba = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+  if (!waba) throw new Error('Set WHATSAPP_BUSINESS_ACCOUNT_ID first.');
+  await graph(`${waba}/subscribed_apps`, { method: 'POST' });
+}
 
 export type WaTemplate = { name: string; language: string; category: string; body: string; params: number };
 /** Approved message templates (needed to write first, or after the 24-hour window). */

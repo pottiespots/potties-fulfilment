@@ -3,9 +3,10 @@ import { requireRole } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { syncRuns } from '@/lib/db/schema';
 import { gql, shopifyConfigured } from '@/lib/shopify';
-import { listTemplates, waPhoneInfo } from '@/lib/whatsapp';
+import { listTemplates, waPhoneInfo, waWebhookSubscribed, type WaPhoneInfo } from '@/lib/whatsapp';
+import { subscribeWhatsAppWebhooks } from '@/app/actions/whatsapp';
 import { Pill } from '@/components/ui';
-import { ActForm, Submit } from '@/components/client';
+import { ActButton, ActForm, Submit } from '@/components/client';
 import { savePackingSlipTemplate } from '@/app/actions/hq';
 import { getPackingSlipTemplate } from '@/lib/shopify-packing-slip';
 import { orders as ordersTable } from '@/lib/db/schema';
@@ -48,9 +49,13 @@ export default async function Setup() {
   const waMissing = ['WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN'].filter((k) => !process.env[k]);
   if (waMissing.length === 4) checks.push({ name: 'WhatsApp inbox', ok: null, detail: 'Not connected yet', fix: 'Optional: follow README → WhatsApp inbox, then add the WHATSAPP_ settings.' });
   else if (waMissing.length) checks.push({ name: 'WhatsApp inbox', ok: false, detail: `Missing: ${waMissing.join(', ')}`, fix: 'Add the missing settings in Netlify and redeploy.' });
-  else {
+  let wa: { info: WaPhoneInfo; sub: { subscribed: boolean; appName: string | null } | null; subError: string | null } | null = null;
+  if (!waMissing.length) {
     try {
       const n = await waPhoneInfo();
+      let sub = null, subError = null;
+      try { sub = await waWebhookSubscribed(); } catch (e) { subError = (e as Error).message; }
+      wa = { info: n, sub, subError };
       const tpls = await listTemplates().catch(() => null);
       checks.push({ name: 'WhatsApp inbox', ok: true,
         detail: `Connected to ${n.display_phone_number} (${n.verified_name}${n.quality_rating ? `, quality ${n.quality_rating.toLowerCase()}` : ''}) · ${tpls === null ? 'templates not readable (set WHATSAPP_BUSINESS_ACCOUNT_ID)' : `${tpls.length} approved template${tpls.length === 1 ? '' : 's'}`} · Webhook: ${process.env.APP_URL || ''}/api/whatsapp/webhook` });
@@ -78,6 +83,24 @@ export default async function Setup() {
           </tbody>
         </table>
       </div>
+      {wa && (
+        <section className="sec" style={{ marginTop: 20 }} id="whatsapp">
+          <h4>WhatsApp number details</h4>
+          <div className="grid2">
+            <div className="kv"><span>Number</span>{wa.info.display_phone_number} · {wa.info.verified_name}</div>
+            <div className="kv"><span>On the WhatsApp Cloud API</span>{wa.info.platform_type === undefined ? 'Unknown' : wa.info.platform_type === 'CLOUD_API' ? 'Yes' : `No (${wa.info.platform_type})`}</div>
+            <div className="kv"><span>Still used in the phone app (coexistence)</span>{wa.info.is_on_biz_app === undefined ? 'Unknown' : wa.info.is_on_biz_app ? 'Yes: replies typed on the phone also show here' : 'No'}</div>
+            <div className="kv"><span>Status</span>{[wa.info.status, wa.info.code_verification_status, wa.info.messaging_limit_tier].filter(Boolean).join(' · ') || 'Unknown'}</div>
+            <div className="kv"><span>Messages sent to the dashboard</span>{wa.sub ? (wa.sub.subscribed ? `Yes (app “${wa.sub.appName}”)` : 'Not yet') : `Could not check: ${wa.subError}`}</div>
+          </div>
+          {wa.info.platform_type && wa.info.platform_type !== 'CLOUD_API' && (
+            <div className="flash warn" style={{ marginTop: 10 }}>This number is linked to the WhatsApp account but is not on the Cloud API yet, so the dashboard cannot send or receive. Do not “register” it without checking first: on a normal setup, registering moves the number off the phone app.</div>
+          )}
+          {wa.sub && !wa.sub.subscribed && (
+            <div className="btns" style={{ marginTop: 10 }}><ActButton action={subscribeWhatsAppWebhooks}>Send this WhatsApp account’s messages to the dashboard</ActButton></div>
+          )}
+        </section>
+      )}
       <section className="sec" style={{ marginTop: 20 }} id="packing-slip">
         <h4>Packing slip template {slip.custom ? <Pill tone="ok">Your Shopify template</Pill> : <Pill>Shopify standard</Pill>}</h4>
         <p className="kv" style={{ marginTop: 0 }}>

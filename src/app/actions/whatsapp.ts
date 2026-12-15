@@ -7,7 +7,7 @@ import { db, schema } from '@/lib/db';
 import type { User } from '@/lib/db/schema';
 import { intlPhone } from '@/lib/labels';
 import { windowOpen } from '@/lib/whatsapp-parse';
-import { markReadOnWhatsApp, matchOrder, sendTemplate, sendText, whatsappConfigured } from '@/lib/whatsapp';
+import { markReadOnWhatsApp, matchOrder, sendTemplate, sendText, waSubscribeWebhooks, whatsappConfigured } from '@/lib/whatsapp';
 import type { Res } from './orders';
 
 async function requireHQ(): Promise<User> {
@@ -92,4 +92,11 @@ export async function setConversationArchived(waId: string, archived: boolean): 
   await db.update(schema.waContacts).set({ archived, ...(archived ? { unread: 0 } : {}) }).where(eq(schema.waContacts.waId, waId));
   revalidatePath('/hq', 'layout');
   return { ok: archived ? 'Archived' : 'Moved back to the inbox' };
+}
+
+export async function subscribeWhatsAppWebhooks(): Promise<Res> {
+  await requireHQ();
+  try { await waSubscribeWebhooks(); } catch (e) { return { error: (e as Error).message }; }
+  revalidatePath('/hq/setup');
+  return { ok: 'Done: this WhatsApp account now sends its messages to the dashboard.' };
 }
