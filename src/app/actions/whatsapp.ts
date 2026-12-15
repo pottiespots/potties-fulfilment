@@ -94,6 +94,16 @@ export async function setConversationArchived(waId: string, archived: boolean): 
   return { ok: archived ? 'Archived' : 'Moved back to the inbox' };
 }
 
+/** Takes a chat off "Waiting for reply" (and the dashboard's Needs attention) without sending anything.
+ *  A new message from the customer puts it back automatically. */
+export async function markNoReplyNeeded(waId: string): Promise<Res> {
+  const u = await requireHQ();
+  await db.update(schema.waContacts).set({ lastDirection: 'done', unread: 0 }).where(and(eq(schema.waContacts.waId, waId), eq(schema.waContacts.lastDirection, 'in')));
+  console.info('[whatsapp] no reply needed', waId, 'by', u.name);
+  revalidatePath('/hq', 'layout');
+  return { ok: 'Marked: no reply needed' };
+}
+
 export async function subscribeWhatsAppWebhooks(): Promise<Res> {
   await requireHQ();
   try { await waSubscribeWebhooks(); } catch (e) { return { error: (e as Error).message }; }

@@ -11,7 +11,7 @@ import { listTemplates, waStamp, whatsappConfigured, type WaTemplate } from '@/l
 import { ActButton, ActForm, FilterBox, Submit } from '@/components/client';
 import { WaComposer, WaLive, WaMarkRead, WaScroll, WaTemplateForm } from '@/components/whatsapp';
 import { Pill } from '@/components/ui';
-import { linkConversationOrder, markConversationRead, sendWhatsApp, sendWhatsAppTemplate, setConversationArchived } from '@/app/actions/whatsapp';
+import { linkConversationOrder, markConversationRead, markNoReplyNeeded, sendWhatsApp, sendWhatsAppTemplate, setConversationArchived } from '@/app/actions/whatsapp';
 
 export const metadata = { title: 'WhatsApp · Potties' };
 
@@ -130,7 +130,7 @@ export default async function WhatsApp({ searchParams }: { searchParams: Promise
                   <span className="wa-item-main">
                     <span className="wa-item-top"><b>{label(c)}</b><small>{when(c.lastMessageAt, now)}</small></span>
                     <span className="wa-item-bottom">
-                      <span className="wa-prev">{c.lastDirection === 'out' && '↩ '}{c.lastPreview}</span>
+                      <span className="wa-prev">{c.lastDirection === 'out' && '↩ '}{c.lastDirection === 'done' && '✓ '}{c.lastPreview}</span>
                       {c.unread > 0 && <span className="wa-badge">{c.unread}</span>}
                     </span>
                     {o && <span className="wa-order">{o.name} · {STAGE_LABEL[o.stage]}</span>}
@@ -153,6 +153,7 @@ export default async function WhatsApp({ searchParams }: { searchParams: Promise
                   <b>{label(sel)}</b>
                   <small>+{sel.waId} · {open ? <span className="ok-t">Reply window open, {Math.floor(minsLeft / 60)} h {minsLeft % 60} min left</span> : <span className="warn-t">Reply window closed: template only</span>}</small>
                 </div>
+                {sel.lastDirection === 'in' && <ActButton className="btn ghost sm" action={markNoReplyNeeded.bind(null, sel.waId)}>No reply needed</ActButton>}
                 <ActButton className="btn ghost sm" action={setConversationArchived.bind(null, sel.waId, !sel.archived)}>{sel.archived ? 'Unarchive' : 'Archive'}</ActButton>
               </div>
               <div className="wa-orderbar">
