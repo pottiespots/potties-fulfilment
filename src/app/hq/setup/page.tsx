@@ -3,6 +3,7 @@ import { requireRole } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { syncRuns } from '@/lib/db/schema';
 import { gql, shopifyConfigured } from '@/lib/shopify';
+import { listTemplates, waPhoneInfo } from '@/lib/whatsapp';
 import { Pill } from '@/components/ui';
 import { ActForm, Submit } from '@/components/client';
 import { savePackingSlipTemplate } from '@/app/actions/hq';
@@ -43,6 +44,20 @@ export default async function Setup() {
         ? { name: 'COGS sheet sync', ok: lastRun.ok && Date.now() - lastRun.createdAt.getTime() < 36 * 36e5, detail: `Last run ${lastRun.createdAt.toISOString().slice(0, 16).replace('T', ' ')} UTC: ${lastRun.summary.slice(0, 200)}`, fix: 'Check the Potties sync script at script.google.com (Executions).' }
         : { name: 'COGS sheet sync', ok: null, detail: 'Connection key is set. Waiting for the first run of the Google sync script.' })
     : { name: 'COGS sheet sync', ok: false, detail: 'INTEGRATION_TOKEN not set', fix: 'Add INTEGRATION_TOKEN (40+ random characters) in your hosting settings and in the daily routine.' });
+  // WhatsApp inbox (Meta Cloud API)
+  const waMissing = ['WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN'].filter((k) => !process.env[k]);
+  if (waMissing.length === 4) checks.push({ name: 'WhatsApp inbox', ok: null, detail: 'Not connected yet', fix: 'Optional: follow README → WhatsApp inbox, then add the WHATSAPP_ settings.' });
+  else if (waMissing.length) checks.push({ name: 'WhatsApp inbox', ok: false, detail: `Missing: ${waMissing.join(', ')}`, fix: 'Add the missing settings in Netlify and redeploy.' });
+  else {
+    try {
+      const n = await waPhoneInfo();
+      const tpls = await listTemplates().catch(() => null);
+      checks.push({ name: 'WhatsApp inbox', ok: true,
+        detail: `Connected to ${n.display_phone_number} (${n.verified_name}${n.quality_rating ? `, quality ${n.quality_rating.toLowerCase()}` : ''}) · ${tpls === null ? 'templates not readable (set WHATSAPP_BUSINESS_ACCOUNT_ID)' : `${tpls.length} approved template${tpls.length === 1 ? '' : 's'}`} · Webhook: ${process.env.APP_URL || ''}/api/whatsapp/webhook` });
+    } catch (e) {
+      checks.push({ name: 'WhatsApp inbox', ok: false, detail: (e as Error).message, fix: 'Check WHATSAPP_PHONE_NUMBER_ID and that the access token is a permanent System User token with whatsapp_business_messaging.' });
+    }
+  }
   checks.push({ name: 'Proof approval before tracking', ok: null, detail: process.env.REQUIRE_HQ_PROOF_APPROVAL === 'true' ? 'Required' : 'Not required (HQ approval is a reminder only)' });
 
   const slip = await getPackingSlipTemplate();

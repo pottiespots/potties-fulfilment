@@ -182,6 +182,38 @@ export const cashLedger = pgTable('cash_ledger', {
   createdAt: ts('created_at').notNull().defaultNow(),
 }, (t) => [index('cash_ledger_at_idx').on(t.occurredAt)]);
 
+/** A WhatsApp customer (Meta Cloud API). wa_id is their number in international form without '+', e.g. 27821234567. */
+export const waContacts = pgTable('wa_contacts', {
+  waId: text('wa_id').primaryKey(),
+  name: text('name'),
+  orderId: uuid('order_id').references(() => orders.id, { onDelete: 'set null' }), // order matched by phone, or linked by hand
+  lastMessageAt: ts('last_message_at'),
+  lastInboundAt: ts('last_inbound_at'), // starts WhatsApp's 24-hour customer service window
+  lastDirection: text('last_direction'), // 'in' | 'out': 'in' means it waits for our reply
+  lastPreview: text('last_preview'),
+  unread: integer('unread').notNull().default(0),
+  archived: boolean('archived').notNull().default(false),
+  createdAt: ts('created_at').notNull().defaultNow(),
+}, (t) => [index('wa_contacts_last_idx').on(t.lastMessageAt)]);
+
+/** One WhatsApp message, in or out. id is WhatsApp's message id (wamid), or 'local-…' until WhatsApp accepts a send. */
+export const waMessages = pgTable('wa_messages', {
+  id: text('id').primaryKey(),
+  waId: text('wa_id').notNull().references(() => waContacts.waId, { onDelete: 'cascade' }),
+  direction: text('direction').notNull(), // 'in' | 'out'
+  type: text('type').notNull(), // text, image, document, audio, video, sticker, location, template, reaction, button, interactive, unsupported
+  body: text('body'), // text, caption, or a short description
+  mediaId: text('media_id'),
+  mediaMime: text('media_mime'),
+  filename: text('filename'),
+  storageKey: text('storage_key'), // media copied into our storage the first time it is opened
+  status: text('status').notNull(), // in: received · out: sending, sent, delivered, read, failed
+  error: text('error'),
+  sentBy: text('sent_by'), // who replied ('Potties HQ · Stephan', or 'WhatsApp app' for coexistence echoes)
+  replyTo: text('reply_to'),
+  createdAt: ts('created_at').notNull(),
+}, (t) => [index('wa_messages_contact_idx').on(t.waId, t.createdAt)]);
+
 /** One row per run of the daily COGS-sheet routine (or any other integration). */
 export const syncRuns = pgTable('sync_runs', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -202,6 +234,8 @@ export type ShopifyAddress = { name?: string | null; firstName?: string | null; 
 export type ShopifyOrderData = { billingAddress?: ShopifyAddress | null; shippingAddress?: ShopifyAddress | null; poNumber?: string | null; shippingTitle?: string | null; note?: string | null };
 
 export type User = typeof users.$inferSelect;
+export type WaContact = typeof waContacts.$inferSelect;
+export type WaMessage = typeof waMessages.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type LineItem = typeof lineItems.$inferSelect;
 export type OrderFile = typeof orderFiles.$inferSelect;

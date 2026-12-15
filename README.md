@@ -119,6 +119,51 @@ Every hour the script:
 
 The Netlify site must be **public**, because the app's own login protects the pages.
 
+## WhatsApp inbox
+
+**WhatsApp** in the HQ menu is a shared inbox for your business WhatsApp number. Customer messages, photos and voice notes appear live, and you can reply from the dashboard instead of a separate phone.
+- **Linked orders:** each chat is matched to its order by phone number, so the order, stage and tracking show above the chat.
+- **Quick replies:** ready-made replies such as order status, ship date and tracking fill the box for you to check before sending.
+- **Ticks:** sent, delivered and read (blue).
+- **Alerts:** the menu shows the unread count. The Dashboard lists customers waiting for a reply, and turns red when the 24-hour reply window is nearly closed.
+
+It uses Meta's official **WhatsApp Business Cloud API**.
+
+**WhatsApp's rules to know**
+- **24-hour window:** you can reply freely for 24 hours after the customer's last message. After that, or to message someone first, WhatsApp only allows an **approved template**; the inbox shows the template form automatically.
+- **Cost:** replies inside the 24-hour window are free. Templates are charged per message by Meta, and utility templates sent inside the window are free.
+- **Your number:**
+  - A number connected to the Cloud API normally can't stay in the WhatsApp or WhatsApp Business app on a phone.
+  - You can use a **new number** (any SIM or landline that can receive an SMS or call once). Or you can **move your current number**: delete it from the WhatsApp Business app first. Chat history stays on the phone and does not move to the inbox.
+  - **Coexistence** keeps the number in the phone app *and* on the API, with replies typed on the phone showing in the inbox. It is only offered through a Meta partner's sign-up, not the self-serve developer setup.
+
+**Setup (about 30–45 minutes)**
+1. **Meta business portfolio:** at business.facebook.com, make sure Potties has a business portfolio. Fill in the business details; Meta may ask for business verification later.
+2. **Create the app:**
+   - At developers.facebook.com → **My Apps → Create app**, choose the use case **Connect with customers through WhatsApp** and select the Potties business portfolio.
+   - Under **WhatsApp → API Setup** you get a free test number. Use it to try things first: add your own phone as a test recipient.
+3. **Add your real number:** in **WhatsApp → API Setup → Add phone number**, enter the display name (Potties) and verify the number by SMS or call. Note the **Phone number ID** and the **WhatsApp Business Account ID** shown there.
+4. **Permanent access token** (the token on the API Setup page expires after 24 hours):
+   1. In business.facebook.com → **Settings → Users → System users**, add a system user with the Admin role.
+   2. Click **Assign assets** and give it the app and the WhatsApp account (full control).
+   3. Click **Generate token**, choose the app, and tick `whatsapp_business_messaging` and `whatsapp_business_management`.
+   4. Copy the token; Meta shows it only once.
+5. **App secret:** in the app → **App settings → Basic → App secret → Show**, copy it.
+6. **Netlify:** under **Site configuration → Environment variables**, add:
+   - `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`
+   - `WHATSAPP_VERIFY_TOKEN`: any long random text you make up
+
+   Then **Deploys → Trigger deploy**.
+7. **Webhook:**
+   1. In the app → **WhatsApp → Configuration → Webhook → Edit**, set the Callback URL to `https://potties-orders.netlify.app/api/whatsapp/webhook` and the Verify token to the same text as `WHATSAPP_VERIFY_TOKEN`. Click **Verify and save**.
+   2. Under **Webhook fields**, subscribe to **messages**. Subscribe to **smb_message_echoes** too if you use coexistence.
+8. **Go live:** in the app's **App settings → Basic**, add a Privacy Policy URL (your Shopify privacy policy page), then switch the app from **Development** to **Live**. Real customer messages only arrive once it is live.
+9. **Payment method:** add one in WhatsApp Manager (needed for templates beyond the free allowance).
+10. **Template:** in WhatsApp Manager → **Message templates**, create at least one utility template, for example `order_update`: "Hi {{1}}, an update on your Potties order {{2}}. Reply here if you have any questions." Once approved it appears in the inbox.
+11. **Check:** open **Logins → Check connections**. WhatsApp should show *Connected to +27 …* with the number of approved templates. Send a WhatsApp to your business number from another phone; it should appear in the inbox within a few seconds.
+
+Customer photos and voice notes are copied into the app's own storage the first time they are opened, because Meta deletes media after 30 days.
+
 ## Packing slips
 
 Shopify doesn't let other apps download its packing slip PDF. So the dashboard builds the slip from **your store's own packing slip template**, filled in with the order from Shopify. The result is the same layout you get from Shopify admin → Print packing slip: ship to, bill to, items with images, SKU, quantities and notes.

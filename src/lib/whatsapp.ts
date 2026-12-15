@@ -1,0 +1,148 @@
+import 'server-only';
+import crypto from 'node:crypto';
+import { desc, eq, sql } from 'drizzle-orm';
+import { db, schema } from './db';
+import { intlPhone } from './labels';
+import type { WaEvent } from './whatsapp-parse';
+
+// WhatsApp Business Cloud API (Meta). Settings come from Netlify environment variables:
+//   WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN (System User token), WHATSAPP_APP_SECRET,
+//   WHATSAPP_VERIFY_TOKEN, WHATSAPP_BUSINESS_ACCOUNT_ID (for templates), optional WHATSAPP_API_VERSION.
+const version = () => process.env.WHATSAPP_API_VERSION || 'v23.0';
+const base = () => (process.env.WHATSAPP_API_BASE || 'https://graph.facebook.com').replace(/\/$/, '');
+export const whatsappConfigured = () => !!(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN);
+
+async function graph<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  if (!whatsappConfigured()) throw new Error('WhatsApp is not connected yet. Add the WHATSAPP_ settings in Netlify.');
+  const res = await fetch(`${base()}/${version()}/${path}`, {
+    method: init.method ?? 'GET',
+    headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+    cache: 'no-store',
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(explainWaError(json?.error));
+  return json as T;
+}
+
+/** Meta's error codes in plain words. */
+export function explainWaError(e: { code?: number; message?: string; error_data?: { details?: string } } | undefined): string {
+  const code = e?.code;
+  if (code === 131047) return 'More than 24 hours since the customer last wrote, so WhatsApp only allows an approved template message.';
+  if (code === 190) return 'The WhatsApp access token has expired or is wrong. Create a permanent System User token in Meta Business Settings.';
+  if (code === 131026) return 'This number cannot receive WhatsApp messages (not on WhatsApp, or an old app version).';
+  if (code === 132001) return 'That template does not exist in this language, or is not approved yet.';
+  if (code === 131030) return 'This number is not on the test number’s allowed list (Meta test mode). Add it under WhatsApp > API Setup.';
+  return `WhatsApp: ${e?.error_data?.details || e?.message || 'unknown error'}${code ? ` (code ${code})` : ''}`;
+}
+
+/** Checks X-Hub-Signature-256 (HMAC of the raw body with the Meta app secret). */
+export function verifyWaSignature(raw: string, header: string | null): boolean {
+  const secret = process.env.WHATSAPP_APP_SECRET;
+  if (!secret || !header?.startsWith('sha256=')) return false;
+  const digest = 'sha256=' + crypto.createHmac('sha256', secret).update(raw, 'utf8').digest('hex');
+  const a = Buffer.from(digest), b = Buffer.from(header);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// ---------------- sending ----------------
+type SendResult = { messages: { id: string }[] };
+export async function sendText(to: string, body: string, replyTo?: string | null) {
+  const r = await graph<SendResult>(`${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, { method: 'POST', body: {
+    messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { preview_url: true, body },
+    ...(replyTo ? { context: { message_id: replyTo } } : {}),
+  } });
+  return r.messages[0].id;
+}
+
+export async function sendTemplate(to: string, name: string, language: string, params: string[]) {
+  const r = await graph<SendResult>(`${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, { method: 'POST', body: {
+    messaging_product: 'whatsapp', to, type: 'template',
+    template: { name, language: { code: language }, ...(params.length ? { components: [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }] } : {}) },
+  } });
+  return r.messages[0].id;
+}
+
+/** Blue ticks for the customer. */
+export async function markReadOnWhatsApp(messageId: string) {
+  await graph(`${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, { method: 'POST', body: { messaging_product: 'whatsapp', status: 'read', message_id: messageId } });
+}
+
+/** The connected number, as Meta shows it. Used by Logins -> Check connections. */
+export const waPhoneInfo = () => graph<{ display_phone_number: string; verified_name: string; quality_rating?: string }>(
+  `${process.env.WHATSAPP_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,quality_rating`);
+
+export type WaTemplate = { name: string; language: string; category: string; body: string; params: number };
+/** Approved message templates (needed to write first, or after the 24-hour window). */
+export async function listTemplates(): Promise<WaTemplate[]> {
+  const waba = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+  if (!waba) return [];
+  type T = { name: string; language: string; status: string; category: string; components: { type: string; text?: string }[] };
+  const r = await graph<{ data: T[] }>(`${waba}/message_templates?fields=name,language,status,category,components&limit=100`);
+  return r.data.filter((t) => t.status === 'APPROVED').map((t) => {
+    const body = t.components.find((c) => c.type === 'BODY')?.text ?? '';
+    return { name: t.name, language: t.language, category: t.category, body, params: Math.max(0, ...[...body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]))) };
+  });
+}
+
+/** Downloads a media file the customer sent (images, voice notes, documents). */
+export async function downloadMedia(mediaId: string): Promise<{ data: Buffer; mime: string }> {
+  const meta = await graph<{ url: string; mime_type: string }>(mediaId);
+  // Meta returns its own CDN address; in local tests it points at the fake API.
+  const url = process.env.WHATSAPP_API_BASE ? meta.url.replace(/^https?:\/\/[^/]+/, base()) : meta.url;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` } });
+  if (!res.ok) throw new Error(`WhatsApp media download failed (${res.status})`);
+  return { data: Buffer.from(await res.arrayBuffer()), mime: meta.mime_type };
+}
+
+// ---------------- storing webhook events ----------------
+/** The most recent order whose phone number matches this WhatsApp number. */
+export async function matchOrder(waId: string): Promise<string | null> {
+  const rows = await db.select({ id: schema.orders.id, phone: schema.orders.phone }).from(schema.orders).orderBy(desc(schema.orders.placedAt));
+  return rows.find((o) => intlPhone(o.phone) === waId)?.id ?? null;
+}
+
+export async function ingest(events: WaEvent[]) {
+  for (const e of events) {
+    if (e.kind === 'status') {
+      // Only move forward: sent -> delivered -> read; failed always wins.
+      const rank: Record<string, number> = { sending: 0, sent: 1, delivered: 2, read: 3, failed: 9 };
+      const [m] = await db.select().from(schema.waMessages).where(eq(schema.waMessages.id, e.id));
+      if (m && (rank[e.status] ?? 0) > (rank[m.status] ?? 0)) {
+        await db.update(schema.waMessages).set({ status: e.status, error: e.error }).where(eq(schema.waMessages.id, e.id));
+      }
+      continue;
+    }
+    const [existing] = await db.select({ id: schema.waMessages.id }).from(schema.waMessages).where(eq(schema.waMessages.id, e.id));
+    if (existing) continue; // Meta can deliver the same webhook twice
+    const [contact] = await db.select().from(schema.waContacts).where(eq(schema.waContacts.waId, e.waId));
+    if (!contact) {
+      await db.insert(schema.waContacts).values({ waId: e.waId, name: e.name, orderId: await matchOrder(e.waId) }).onConflictDoNothing();
+    } else if (e.name && e.name !== contact.name) {
+      await db.update(schema.waContacts).set({ name: e.name }).where(eq(schema.waContacts.waId, e.waId));
+    }
+    await db.insert(schema.waMessages).values({
+      id: e.id, waId: e.waId, direction: e.direction, type: e.type, body: e.body, mediaId: e.mediaId, mediaMime: e.mediaMime,
+      filename: e.filename, status: e.direction === 'in' ? 'received' : 'sent', sentBy: e.echo ? 'WhatsApp app' : null, replyTo: e.replyTo, createdAt: e.at,
+    }).onConflictDoNothing();
+    const preview = (e.body || `[${e.type}]`).slice(0, 140);
+    if (e.direction === 'in') {
+      await db.update(schema.waContacts).set({
+        lastMessageAt: e.at, lastInboundAt: e.at, lastDirection: 'in', lastPreview: preview, archived: false,
+        unread: sql`${schema.waContacts.unread} + 1`,
+      }).where(eq(schema.waContacts.waId, e.waId));
+    } else {
+      await db.update(schema.waContacts).set({ lastMessageAt: e.at, lastDirection: 'out', lastPreview: preview, unread: 0 }).where(eq(schema.waContacts.waId, e.waId));
+    }
+  }
+}
+
+/** Changes whenever a message arrives, a delivery status moves, or unread counts change. The inbox compares it to know when to refresh. */
+export async function waStamp(): Promise<{ stamp: string; unread: number }> {
+  const r = await db.execute(sql`select
+    (select max(created_at)::text from wa_messages) as latest,
+    (select string_agg(status, '') from (select status from wa_messages where direction = 'out' order by created_at desc limit 30) s) as statuses,
+    (select coalesce(sum(unread), 0)::int from wa_contacts where not archived) as unread`);
+  const row = r.rows[0] as { latest: string | null; statuses: string | null; unread: number };
+  return { stamp: `${row.latest ?? ''}|${row.statuses ?? ''}|${row.unread}`, unread: Number(row.unread) };
+}

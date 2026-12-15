@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { requireRole } from '@/lib/auth';
+import { and, eq } from 'drizzle-orm';
+import { db, schema } from '@/lib/db';
 import { listOrders, invoicesWithPop, purchaseOrdersFull, productsWithStock } from '@/lib/data';
 import { buildAttention, ATTENTION_GROUP, type Attention, type AttentionGroup } from '@/lib/attention';
 import { STAGES, STAGE_SHORT, isOpen, money, DAY, stillOwed } from '@/lib/rules';
@@ -24,6 +26,7 @@ function Actions({ a }: { a: Attention }) {
     case 'not-accepted': case 'late': case 'custom-unchecked':
       return <><ActButton className="btn ghost sm" action={chaseFoundry.bind(null, a.orderId!)}>{a.kind === 'custom-unchecked' ? 'Remind foundry' : 'Chase foundry'}</ActButton><Link className="btn ghost sm" href={open}>Open</Link></>;
     case 'proof': return <><Link className="btn ghost sm" href={open}>View photos</Link><ActButton className="btn sm" action={approveProof.bind(null, a.orderId!)}>Approve</ActButton></>;
+    case 'whatsapp': return <Link className="btn sm" href={a.href!}>Reply</Link>;
     case 'tracking-failed': case 'customer-not-emailed': return <Link className="btn sm" href={open}>{a.kind === 'customer-not-emailed' ? 'Send tracking' : 'Open'}</Link>;
     case 'invoice-overdue': case 'invoice-due': return <ActButton className={`btn ${a.kind === 'invoice-overdue' ? '' : 'ghost'} sm`} action={markInvoicePaid.bind(null, a.invoiceId!)}>Mark paid</ActButton>;
     case 'pop-missing': return <Link className="btn ghost sm" href="/hq/invoices">Upload POP</Link>;
@@ -57,7 +60,7 @@ function Inbox({ items }: { items: Attention[] }) {
         <div key={i} className={`ibx s-${a.sev}`}>
           <div className="ib-main">
             <div className="ib-t">
-              {a.orderId && !a.invoiceId ? <Link className="lnk" href={`/hq/orders/${a.orderId}`}>{a.ref}</Link> : <><span className={`sup ${a.supplier !== 'FOUNDRY' ? 'sup-ll' : ''}`}>{supplierName(a.supplier ?? 'FOUNDRY', a.supplierLabel)}</span> {a.ref}</>} · {a.title}
+              {a.href ? <Link className="lnk" href={a.href}>{a.ref}</Link> : a.orderId && !a.invoiceId ? <Link className="lnk" href={`/hq/orders/${a.orderId}`}>{a.ref}</Link> : <><span className={`sup ${a.supplier !== 'FOUNDRY' ? 'sup-ll' : ''}`}>{supplierName(a.supplier ?? 'FOUNDRY', a.supplierLabel)}</span> {a.ref}</>} · {a.title}
             </div>
             <div className="ib-d">{a.detail}</div>
           </div>
@@ -75,7 +78,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const range: InsightRange = isRange(sp.range) ? sp.range : '30';
   const now = new Date();
   const [orders, invoices, pos, ll] = await Promise.all([listOrders('HQ'), invoicesWithPop(), purchaseOrdersFull(), productsWithStock('LL')]);
-  const A = buildAttention({ orders, invoices, pos, llProducts: ll, now, acceptHours: Number(process.env.ACCEPT_WINDOW_HOURS || 24) });
+  const waits = await db.select().from(schema.waContacts).where(and(eq(schema.waContacts.lastDirection, 'in'), eq(schema.waContacts.archived, false)));
+  const A = buildAttention({ orders, invoices, pos, llProducts: ll, now, acceptHours: Number(process.env.ACCEPT_WINDOW_HOURS || 24), whatsapp: waits });
   const byGroup: Record<AttentionGroup, Attention[]> = { orders: [], invoices: [], stock: [] };
   for (const a of A) byGroup[ATTENTION_GROUP[a.kind]].push(a);
   const urgent = (items: Attention[]) => items.filter((a) => a.sev === 'bad').length;

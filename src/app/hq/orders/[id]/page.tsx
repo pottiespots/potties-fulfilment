@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireRole } from '@/lib/auth';
+import { eq, or } from 'drizzle-orm';
+import { db, schema } from '@/lib/db';
 import { getOrder, gateInput } from '@/lib/data';
 import { STAGES, STAGE_LABEL, isOpen, money } from '@/lib/rules';
 import { dayTime, toLocalInput } from '@/lib/format';
-import { KIND_LABEL, PHOTO_SLOTS, COURIERS, trackingUrl } from '@/lib/labels';
+import { KIND_LABEL, PHOTO_SLOTS, COURIERS, trackingUrl, intlPhone } from '@/lib/labels';
 import { adminUrl } from '@/lib/shopify';
 import { uploadOrderFile, addNote, addTracking, deleteOrderFile } from '@/app/actions/orders';
 import {
@@ -26,6 +28,9 @@ export default async function HQOrder({ params }: { params: Promise<{ id: string
   const photosReady = o.fileKinds.includes('PHOTO_PRODUCT') && o.fileKinds.includes('PHOTO_PACKED') && (!custom.length || o.fileKinds.includes('PHOTO_CUSTOM'));
   const upload = uploadOrderFile.bind(null, o.id);
   const shopify = adminUrl(o.shopifyId);
+  const phoneId = intlPhone(o.phone);
+  const [waChat] = await db.select({ waId: schema.waContacts.waId, unread: schema.waContacts.unread }).from(schema.waContacts)
+    .where(phoneId ? or(eq(schema.waContacts.orderId, o.id), eq(schema.waContacts.waId, phoneId)) : eq(schema.waContacts.orderId, o.id)).limit(1);
   const invFile = o.invoice ? o.files.find((f) => f.invoiceId === o.invoice!.id && f.kind === 'INVOICE') : null;
   const popFile = o.invoice ? [...o.files].reverse().find((f) => f.invoiceId === o.invoice!.id && f.kind === 'POP') : null;
 
@@ -104,7 +109,7 @@ export default async function HQOrder({ params }: { params: Promise<{ id: string
       <Link href="/hq/orders" className="back">← Foundry orders</Link>
       <div className="ohead">
         <div><h1>{o.name} · {o.customerName}</h1><div className="sub">Placed {dayTime(o.placedAt)}{o.email ? ` · ${o.email}` : ''}</div></div>
-        <div className="btns">{shopify && <a className="btn ghost sm" href={shopify} target="_blank" rel="noreferrer">Open in Shopify</a>}<a className="btn ghost sm" href={`/api/orders/${o.id}/packing-slip`} target="_blank" rel="noreferrer">Packing slip</a></div>
+        <div className="btns">{waChat && <Link className="btn ghost sm" href={`/hq/whatsapp?c=${waChat.waId}`}>WhatsApp chat{waChat.unread ? ` (${waChat.unread})` : ''}</Link>}{shopify && <a className="btn ghost sm" href={shopify} target="_blank" rel="noreferrer">Open in Shopify</a>}<a className="btn ghost sm" href={`/api/orders/${o.id}/packing-slip`} target="_blank" rel="noreferrer">Packing slip</a></div>
       </div>
       <Stepper stage={o.stage} />
 

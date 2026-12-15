@@ -1,0 +1,26 @@
+import { NextResponse } from 'next/server';
+import { parseWebhook } from '@/lib/whatsapp-parse';
+import { ingest, verifyWaSignature } from '@/lib/whatsapp';
+
+export const dynamic = 'force-dynamic';
+
+// GET: Meta checks the webhook once when you save it (Callback URL + Verify token in the Meta app).
+export async function GET(req: Request) {
+  const u = new URL(req.url);
+  const ok = u.searchParams.get('hub.mode') === 'subscribe' && !!process.env.WHATSAPP_VERIFY_TOKEN
+    && u.searchParams.get('hub.verify_token') === process.env.WHATSAPP_VERIFY_TOKEN;
+  return ok ? new NextResponse(u.searchParams.get('hub.challenge') ?? '', { status: 200 }) : new NextResponse('Forbidden', { status: 403 });
+}
+
+// POST: incoming WhatsApp messages and delivery receipts, signed with the Meta app secret.
+export async function POST(req: Request) {
+  const raw = await req.text();
+  if (!verifyWaSignature(raw, req.headers.get('x-hub-signature-256'))) return new NextResponse('Invalid signature', { status: 401 });
+  try {
+    await ingest(parseWebhook(JSON.parse(raw)));
+  } catch (e) {
+    console.error('[whatsapp webhook]', e);
+    return new NextResponse('error', { status: 500 }); // Meta retries later
+  }
+  return NextResponse.json({ ok: true });
+}
