@@ -219,3 +219,25 @@ export async function waStamp(): Promise<{ stamp: string; unread: number }> {
   const row = r.rows[0] as { latest: string | null; statuses: string | null; unread: number };
   return { stamp: `${row.latest ?? ''}|${row.statuses ?? ''}|${row.unread}`, unread: Number(row.unread) };
 }
+
+// ---------------- webhook diagnostics ----------------
+// What happened to the last calls from Meta, so "messages don't arrive" can be explained (shown on Setup
+// and at /api/whatsapp/status). Stores no message content: only time, result and the webhook field names.
+export type WaHookLog = { at: string; result: string; fields: string[] };
+const HOOK_KEY = 'wa_webhook_last', HOOK_OK_KEY = 'wa_webhook_last_ok';
+export async function logWebhook(result: string, raw: string) {
+  let fields: string[] = [];
+  try {
+    const j = JSON.parse(raw) as { entry?: { changes?: { field?: string }[] }[] };
+    fields = [...new Set((j.entry ?? []).flatMap((e) => (e.changes ?? []).map((c) => String(c.field ?? '?'))))].slice(0, 5);
+  } catch { fields = ['(not JSON)']; }
+  const v: WaHookLog = { at: new Date().toISOString(), result, fields };
+  const put = (key: string) => db.insert(schema.settings).values({ key, value: JSON.stringify(v), updatedAt: new Date() })
+    .onConflictDoUpdate({ target: schema.settings.key, set: { value: JSON.stringify(v), updatedAt: new Date() } });
+  try { await put(HOOK_KEY); if (result === 'ok') await put(HOOK_OK_KEY); } catch (e) { console.error('[whatsapp webhook log]', e); }
+}
+export async function webhookLog(): Promise<{ last: WaHookLog | null; lastOk: WaHookLog | null }> {
+  const rows = await db.select().from(schema.settings).where(sql`${schema.settings.key} in (${HOOK_KEY}, ${HOOK_OK_KEY})`);
+  const get = (k: string) => { const r = rows.find((x) => x.key === k); try { return r ? JSON.parse(r.value) as WaHookLog : null; } catch { return null; } };
+  return { last: get(HOOK_KEY), lastOk: get(HOOK_OK_KEY) };
+}

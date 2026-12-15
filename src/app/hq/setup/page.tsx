@@ -3,7 +3,7 @@ import { requireRole } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { syncRuns } from '@/lib/db/schema';
 import { gql, shopifyConfigured } from '@/lib/shopify';
-import { listTemplates, waFindWaba, waPhoneInfo, waWebhookSubscribed, type WaPhoneInfo } from '@/lib/whatsapp';
+import { listTemplates, waFindWaba, waPhoneInfo, waWebhookSubscribed, webhookLog, type WaPhoneInfo } from '@/lib/whatsapp';
 import { subscribeWhatsAppWebhooks } from '@/app/actions/whatsapp';
 import { Pill } from '@/components/ui';
 import { ActButton, ActForm, Submit } from '@/components/client';
@@ -49,14 +49,14 @@ export default async function Setup() {
   const waMissing = ['WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN'].filter((k) => !process.env[k]);
   if (waMissing.length === 4) checks.push({ name: 'WhatsApp inbox', ok: null, detail: 'Not connected yet', fix: 'Optional: follow README → WhatsApp inbox, then add the WHATSAPP_ settings.' });
   else if (waMissing.length) checks.push({ name: 'WhatsApp inbox', ok: false, detail: `Missing: ${waMissing.join(', ')}`, fix: 'Add the missing settings in Netlify and redeploy.' });
-  let wa: { info: WaPhoneInfo; waba: Awaited<ReturnType<typeof waFindWaba>> | null; sub: { subscribed: boolean; appName: string | null } | null; subError: string | null } | null = null;
+  let wa: { info: WaPhoneInfo; hook: Awaited<ReturnType<typeof webhookLog>> | null; waba: Awaited<ReturnType<typeof waFindWaba>> | null; sub: { subscribed: boolean; appName: string | null } | null; subError: string | null } | null = null;
   if (!waMissing.length) {
     try {
       const n = await waPhoneInfo();
       let sub = null, subError = null;
       const waba = await waFindWaba().catch(() => null);
       try { sub = await waWebhookSubscribed(); } catch (e) { subError = (e as Error).message; }
-      wa = { info: n, waba, sub, subError };
+      wa = { info: n, hook: await webhookLog().catch(() => null), waba, sub, subError };
       const tpls = await listTemplates().catch(() => null);
       checks.push({ name: 'WhatsApp inbox', ok: true,
         detail: `Connected to ${n.display_phone_number} (${n.verified_name}${n.quality_rating ? `, quality ${n.quality_rating.toLowerCase()}` : ''}) · ${tpls === null ? 'templates not readable (set WHATSAPP_BUSINESS_ACCOUNT_ID)' : `${tpls.length} approved template${tpls.length === 1 ? '' : 's'}`} · Webhook: ${process.env.APP_URL || ''}/api/whatsapp/webhook` });
@@ -96,6 +96,8 @@ export default async function Setup() {
               : wa.waba.auto ? `${wa.waba.inUse}, found automatically (it owns this number). Netlify has ${wa.waba.configured || 'nothing'}; you can change WHATSAPP_BUSINESS_ACCOUNT_ID to ${wa.waba.inUse} next time you edit settings.`
               : wa.waba.verified ? `${wa.waba.inUse} (matches Netlify)`
               : `${wa.waba.inUse} from Netlify, but the token cannot see this number under it. ${wa.waba.note ?? ''}`}</div>
+            <div className="kv"><span>Last call from Meta</span>{!wa.hook?.last ? 'None yet. Meta has not sent anything to the webhook (check Webhook fields → messages is Subscribed).'
+              : `${new Date(wa.hook.last.at).toLocaleString('en-ZA', { timeZone: 'Africa/Johannesburg' })}: ${wa.hook.last.result}${wa.hook.last.fields.length ? ` (${wa.hook.last.fields.join(', ')})` : ''}${wa.hook.last.result !== 'ok' && wa.hook.lastOk ? `. Last accepted: ${new Date(wa.hook.lastOk.at).toLocaleString('en-ZA', { timeZone: 'Africa/Johannesburg' })}` : ''}`}</div>
             <div className="kv"><span>Messages sent to the dashboard</span>{wa.sub ? (wa.sub.subscribed ? `Yes (app “${wa.sub.appName}”)` : 'Not yet') : `Could not check: ${wa.subError}`}</div>
           </div>
           {wa.info.platform_type && wa.info.platform_type !== 'CLOUD_API' && (
