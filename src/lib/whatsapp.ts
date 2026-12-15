@@ -10,13 +10,18 @@ import type { WaEvent } from './whatsapp-parse';
 //   WHATSAPP_VERIFY_TOKEN, WHATSAPP_BUSINESS_ACCOUNT_ID (for templates), optional WHATSAPP_API_VERSION.
 const version = () => process.env.WHATSAPP_API_VERSION || 'v23.0';
 const base = () => (process.env.WHATSAPP_API_BASE || 'https://graph.facebook.com').replace(/\/$/, '');
-export const whatsappConfigured = () => !!(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN);
+// Settings pasted into Netlify sometimes carry spaces, line breaks, quotes or a "Bearer " prefix; tidy them up.
+export const clean = (v: string | undefined) => (v ?? '').trim().replace(/^["']|["']$/g, '').replace(/^Bearer\s+/i, '').trim();
+const token = () => clean(process.env.WHATSAPP_ACCESS_TOKEN);
+const phoneId = () => clean(process.env.WHATSAPP_PHONE_NUMBER_ID);
+const wabaId = () => clean(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID);
+export const whatsappConfigured = () => !!(phoneId() && token());
 
 async function graph<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   if (!whatsappConfigured()) throw new Error('WhatsApp is not connected yet. Add the WHATSAPP_ settings in Netlify.');
   const res = await fetch(`${base()}/${version()}/${path}`, {
     method: init.method ?? 'GET',
-    headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
     body: init.body ? JSON.stringify(init.body) : undefined,
     cache: 'no-store',
   });
@@ -26,10 +31,13 @@ async function graph<T>(path: string, init: { method?: string; body?: unknown } 
 }
 
 /** Meta's error codes in plain words. */
-export function explainWaError(e: { code?: number; message?: string; error_data?: { details?: string } } | undefined): string {
+export function explainWaError(e: { code?: number; error_subcode?: number; message?: string; error_data?: { details?: string } } | undefined): string {
   const code = e?.code;
   if (code === 131047) return 'More than 24 hours since the customer last wrote, so WhatsApp only allows an approved template message.';
-  if (code === 190) return 'The WhatsApp access token has expired or is wrong. Create a permanent System User token in Meta Business Settings.';
+  if (code === 190) {
+    const why: Record<number, string> = { 463: 'it has expired (probably the 24-hour token from API Setup)', 460: 'it was cancelled when a password changed', 467: 'it is not valid (copied incompletely, or replaced by a newer token)', 458: 'the app was removed from the system user' };
+    return `Meta rejected the WhatsApp access token: ${why[e?.error_subcode ?? 0] ?? 'it is not valid'}. Generate a new System User token (Business Settings → System users → Generate token, expiry Never) and paste it into WHATSAPP_ACCESS_TOKEN. Meta said: ${e?.message ?? 'no details'}`;
+  }
   if (code === 131026) return 'This number cannot receive WhatsApp messages (not on WhatsApp, or an old app version).';
   if (code === 132001) return 'That template does not exist in this language, or is not approved yet.';
   if (code === 131030) return 'This number is not on the test number’s allowed list (Meta test mode). Add it under WhatsApp > API Setup.';
@@ -38,7 +46,7 @@ export function explainWaError(e: { code?: number; message?: string; error_data?
 
 /** Checks X-Hub-Signature-256 (HMAC of the raw body with the Meta app secret). */
 export function verifyWaSignature(raw: string, header: string | null): boolean {
-  const secret = process.env.WHATSAPP_APP_SECRET;
+  const secret = clean(process.env.WHATSAPP_APP_SECRET);
   if (!secret || !header?.startsWith('sha256=')) return false;
   const digest = 'sha256=' + crypto.createHmac('sha256', secret).update(raw, 'utf8').digest('hex');
   const a = Buffer.from(digest), b = Buffer.from(header);
@@ -48,7 +56,7 @@ export function verifyWaSignature(raw: string, header: string | null): boolean {
 // ---------------- sending ----------------
 type SendResult = { messages: { id: string }[] };
 export async function sendText(to: string, body: string, replyTo?: string | null) {
-  const r = await graph<SendResult>(`${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, { method: 'POST', body: {
+  const r = await graph<SendResult>(`${phoneId()}/messages`, { method: 'POST', body: {
     messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { preview_url: true, body },
     ...(replyTo ? { context: { message_id: replyTo } } : {}),
   } });
@@ -56,7 +64,7 @@ export async function sendText(to: string, body: string, replyTo?: string | null
 }
 
 export async function sendTemplate(to: string, name: string, language: string, params: string[]) {
-  const r = await graph<SendResult>(`${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, { method: 'POST', body: {
+  const r = await graph<SendResult>(`${phoneId()}/messages`, { method: 'POST', body: {
     messaging_product: 'whatsapp', to, type: 'template',
     template: { name, language: { code: language }, ...(params.length ? { components: [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }] } : {}) },
   } });
@@ -65,7 +73,7 @@ export async function sendTemplate(to: string, name: string, language: string, p
 
 /** Blue ticks for the customer. */
 export async function markReadOnWhatsApp(messageId: string) {
-  await graph(`${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, { method: 'POST', body: { messaging_product: 'whatsapp', status: 'read', message_id: messageId } });
+  await graph(`${phoneId()}/messages`, { method: 'POST', body: { messaging_product: 'whatsapp', status: 'read', message_id: messageId } });
 }
 
 /** The connected number, as Meta shows it. Used by Logins -> Check connections. */
@@ -76,7 +84,7 @@ export type WaPhoneInfo = {
   status?: string; code_verification_status?: string; messaging_limit_tier?: string;
 };
 export async function waPhoneInfo(): Promise<WaPhoneInfo> {
-  const id = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const id = phoneId();
   try {
     return await graph<WaPhoneInfo>(`${id}?fields=display_phone_number,verified_name,quality_rating,platform_type,is_on_biz_app,status,code_verification_status,messaging_limit_tier`);
   } catch {
@@ -87,7 +95,7 @@ export async function waPhoneInfo(): Promise<WaPhoneInfo> {
 
 /** Is this app (the one the access token belongs to) subscribed to the WhatsApp account's webhooks? */
 export async function waWebhookSubscribed(): Promise<{ subscribed: boolean; appName: string | null }> {
-  const waba = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+  const waba = wabaId();
   if (!waba) return { subscribed: false, appName: null };
   const [app, subs] = await Promise.all([
     graph<{ id: string; name: string }>('app'),
@@ -98,7 +106,7 @@ export async function waWebhookSubscribed(): Promise<{ subscribed: boolean; appN
 
 /** Sends this WhatsApp account's messages to the app's webhook (the dashboard). */
 export async function waSubscribeWebhooks() {
-  const waba = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+  const waba = wabaId();
   if (!waba) throw new Error('Set WHATSAPP_BUSINESS_ACCOUNT_ID first.');
   await graph(`${waba}/subscribed_apps`, { method: 'POST' });
 }
@@ -106,7 +114,7 @@ export async function waSubscribeWebhooks() {
 export type WaTemplate = { name: string; language: string; category: string; body: string; params: number };
 /** Approved message templates (needed to write first, or after the 24-hour window). */
 export async function listTemplates(): Promise<WaTemplate[]> {
-  const waba = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+  const waba = wabaId();
   if (!waba) return [];
   type T = { name: string; language: string; status: string; category: string; components: { type: string; text?: string }[] };
   const r = await graph<{ data: T[] }>(`${waba}/message_templates?fields=name,language,status,category,components&limit=100`);
@@ -121,7 +129,7 @@ export async function downloadMedia(mediaId: string): Promise<{ data: Buffer; mi
   const meta = await graph<{ url: string; mime_type: string }>(mediaId);
   // Meta returns its own CDN address; in local tests it points at the fake API.
   const url = process.env.WHATSAPP_API_BASE ? meta.url.replace(/^https?:\/\/[^/]+/, base()) : meta.url;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` } });
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token()}` } });
   if (!res.ok) throw new Error(`WhatsApp media download failed (${res.status})`);
   return { data: Buffer.from(await res.arrayBuffer()), mime: meta.mime_type };
 }

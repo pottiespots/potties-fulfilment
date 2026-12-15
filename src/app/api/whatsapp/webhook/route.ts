@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server';
 import { parseWebhook } from '@/lib/whatsapp-parse';
-import { ingest, verifyWaSignature } from '@/lib/whatsapp';
+import { clean, ingest, verifyWaSignature } from '@/lib/whatsapp';
 
 export const dynamic = 'force-dynamic';
 
 // GET: Meta checks the webhook once when you save it (Callback URL + Verify token in the Meta app).
 export async function GET(req: Request) {
   const u = new URL(req.url);
-  const ok = u.searchParams.get('hub.mode') === 'subscribe' && !!process.env.WHATSAPP_VERIFY_TOKEN
-    && u.searchParams.get('hub.verify_token') === process.env.WHATSAPP_VERIFY_TOKEN;
+  const expected = clean(process.env.WHATSAPP_VERIFY_TOKEN);
+  const ok = u.searchParams.get('hub.mode') === 'subscribe' && !!expected && (u.searchParams.get('hub.verify_token') ?? '').trim() === expected;
   return ok ? new NextResponse(u.searchParams.get('hub.challenge') ?? '', { status: 200 }) : new NextResponse('Forbidden', { status: 403 });
 }
 
