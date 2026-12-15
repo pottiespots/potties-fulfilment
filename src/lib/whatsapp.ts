@@ -97,7 +97,7 @@ export async function waPhoneInfo(): Promise<WaPhoneInfo> {
 // The WHATSAPP_BUSINESS_ACCOUNT_ID setting is easy to get wrong (Meta shows several look-alike IDs, and one
 // business can have duplicate accounts). So we ask Meta which accounts the token can use, and pick the one
 // that owns WHATSAPP_PHONE_NUMBER_ID. Falls back to the setting if Meta can't tell us.
-type WabaFind = { inUse: string; configured: string; auto: boolean; candidates: string[] };
+type WabaFind = { inUse: string; configured: string; auto: boolean; verified: boolean; candidates: string[]; note: string | null };
 let wabaCache: { at: number; key: string; v: WabaFind } | null = null;
 async function ownsPhone(waba: string): Promise<boolean> {
   try {
@@ -107,17 +107,21 @@ async function ownsPhone(waba: string): Promise<boolean> {
 }
 export async function waFindWaba(): Promise<WabaFind> {
   const configured = wabaId(), key = `${configured}|${phoneId()}|${token().slice(-8)}`;
-  if (wabaCache && wabaCache.key === key && Date.now() - wabaCache.at < 30 * 60e3) return wabaCache.v;
-  let v: WabaFind = { inUse: configured, configured, auto: false, candidates: [] };
-  if (!(configured && await ownsPhone(configured))) {
+  if (wabaCache && wabaCache.key === key && Date.now() - wabaCache.at < (wabaCache.v.verified ? 30 * 60e3 : 60e3)) return wabaCache.v;
+  let v: WabaFind = { inUse: configured, configured, auto: false, verified: false, candidates: [], note: null };
+  if (configured && await ownsPhone(configured)) v.verified = true;
+  else {
     try {
       type Dbg = { data: { granular_scopes?: { scope: string; target_ids?: string[] }[] } };
       const d = await graph<Dbg>(`debug_token?input_token=${encodeURIComponent(token())}`);
       const ids = [...new Set((d.data.granular_scopes ?? [])
         .filter((g) => g.scope.startsWith('whatsapp_business')).flatMap((g) => g.target_ids ?? []))];
       v.candidates = ids;
-      for (const id of ids) if (await ownsPhone(id)) { v = { ...v, inUse: id, auto: true }; break; }
-    } catch { /* keep the setting */ }
+      for (const id of ids) if (await ownsPhone(id)) { v = { ...v, inUse: id, auto: true, verified: true }; break; }
+      if (!v.verified) v.note = ids.length
+        ? `The token can use WhatsApp account${ids.length === 1 ? '' : 's'} ${ids.join(', ')}, but none of them owns this number.`
+        : 'The token has no WhatsApp accounts assigned. In Business Settings → System users → Assign assets, give it the WhatsApp account that owns this number (Full control).';
+    } catch (e) { v.note = `Could not ask Meta which accounts the token can use: ${(e as Error).message}`; }
   }
   if (v.inUse) wabaCache = { at: Date.now(), key, v };
   return v;

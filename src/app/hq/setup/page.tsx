@@ -94,7 +94,8 @@ export default async function Setup() {
             <div className="kv"><span>Status</span>{[wa.info.status, wa.info.code_verification_status, wa.info.messaging_limit_tier].filter(Boolean).join(' · ') || 'Unknown'}</div>
             <div className="kv"><span>WhatsApp account ID</span>{!wa.waba?.inUse ? 'Unknown (set WHATSAPP_BUSINESS_ACCOUNT_ID)'
               : wa.waba.auto ? `${wa.waba.inUse}, found automatically (it owns this number). Netlify has ${wa.waba.configured || 'nothing'}; you can change WHATSAPP_BUSINESS_ACCOUNT_ID to ${wa.waba.inUse} next time you edit settings.`
-              : wa.waba.inUse === wa.waba.configured ? `${wa.waba.inUse} (matches Netlify)` : wa.waba.inUse}</div>
+              : wa.waba.verified ? `${wa.waba.inUse} (matches Netlify)`
+              : `${wa.waba.inUse} from Netlify, but the token cannot see this number under it. ${wa.waba.note ?? ''}`}</div>
             <div className="kv"><span>Messages sent to the dashboard</span>{wa.sub ? (wa.sub.subscribed ? `Yes (app “${wa.sub.appName}”)` : 'Not yet') : `Could not check: ${wa.subError}`}</div>
           </div>
           {wa.info.platform_type && wa.info.platform_type !== 'CLOUD_API' && (
