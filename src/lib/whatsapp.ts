@@ -93,9 +93,39 @@ export async function waPhoneInfo(): Promise<WaPhoneInfo> {
   }
 }
 
+// ---------------- which WhatsApp Business Account owns the number ----------------
+// The WHATSAPP_BUSINESS_ACCOUNT_ID setting is easy to get wrong (Meta shows several look-alike IDs, and one
+// business can have duplicate accounts). So we ask Meta which accounts the token can use, and pick the one
+// that owns WHATSAPP_PHONE_NUMBER_ID. Falls back to the setting if Meta can't tell us.
+type WabaFind = { inUse: string; configured: string; auto: boolean; candidates: string[] };
+let wabaCache: { at: number; key: string; v: WabaFind } | null = null;
+async function ownsPhone(waba: string): Promise<boolean> {
+  try {
+    const r = await graph<{ data: { id: string }[] }>(`${waba}/phone_numbers?fields=id&limit=100`);
+    return r.data.some((p) => p.id === phoneId());
+  } catch { return false; }
+}
+export async function waFindWaba(): Promise<WabaFind> {
+  const configured = wabaId(), key = `${configured}|${phoneId()}|${token().slice(-8)}`;
+  if (wabaCache && wabaCache.key === key && Date.now() - wabaCache.at < 30 * 60e3) return wabaCache.v;
+  let v: WabaFind = { inUse: configured, configured, auto: false, candidates: [] };
+  if (!(configured && await ownsPhone(configured))) {
+    try {
+      type Dbg = { data: { granular_scopes?: { scope: string; target_ids?: string[] }[] } };
+      const d = await graph<Dbg>(`debug_token?input_token=${encodeURIComponent(token())}`);
+      const ids = [...new Set((d.data.granular_scopes ?? [])
+        .filter((g) => g.scope.startsWith('whatsapp_business')).flatMap((g) => g.target_ids ?? []))];
+      v.candidates = ids;
+      for (const id of ids) if (await ownsPhone(id)) { v = { ...v, inUse: id, auto: true }; break; }
+    } catch { /* keep the setting */ }
+  }
+  if (v.inUse) wabaCache = { at: Date.now(), key, v };
+  return v;
+}
+
 /** Is this app (the one the access token belongs to) subscribed to the WhatsApp account's webhooks? */
 export async function waWebhookSubscribed(): Promise<{ subscribed: boolean; appName: string | null }> {
-  const waba = wabaId();
+  const waba = await waFindWaba().then((f) => f.inUse);
   if (!waba) return { subscribed: false, appName: null };
   const [app, subs] = await Promise.all([
     graph<{ id: string; name: string }>('app'),
@@ -106,7 +136,7 @@ export async function waWebhookSubscribed(): Promise<{ subscribed: boolean; appN
 
 /** Sends this WhatsApp account's messages to the app's webhook (the dashboard). */
 export async function waSubscribeWebhooks() {
-  const waba = wabaId();
+  const waba = await waFindWaba().then((f) => f.inUse);
   if (!waba) throw new Error('Set WHATSAPP_BUSINESS_ACCOUNT_ID first.');
   await graph(`${waba}/subscribed_apps`, { method: 'POST' });
 }
@@ -114,7 +144,7 @@ export async function waSubscribeWebhooks() {
 export type WaTemplate = { name: string; language: string; category: string; body: string; params: number };
 /** Approved message templates (needed to write first, or after the 24-hour window). */
 export async function listTemplates(): Promise<WaTemplate[]> {
-  const waba = wabaId();
+  const waba = await waFindWaba().then((f) => f.inUse);
   if (!waba) return [];
   type T = { name: string; language: string; status: string; category: string; components: { type: string; text?: string }[] };
   const r = await graph<{ data: T[] }>(`${waba}/message_templates?fields=name,language,status,category,components&limit=100`);
