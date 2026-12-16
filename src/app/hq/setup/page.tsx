@@ -4,8 +4,8 @@ import { db, schema } from '@/lib/db';
 import { dayTime } from '@/lib/format';
 import { syncRuns } from '@/lib/db/schema';
 import { gql, shopifyConfigured } from '@/lib/shopify';
-import { emailMethod, verifyEmail } from '@/lib/notify';
-import { makeAccessKey, revokeAccessKey } from '@/app/actions/access';
+import { emailMethod, foundryEmailOn, verifyEmail } from '@/lib/notify';
+import { makeAccessKey, revokeAccessKey, sendTestEmail, setFoundryEmails } from '@/app/actions/access';
 import { listTemplates, waFindWaba, waPhoneInfo, waWebhookSubscribed, webhookLog, type WaPhoneInfo } from '@/lib/whatsapp';
 import { subscribeWhatsAppWebhooks } from '@/app/actions/whatsapp';
 import { Pill } from '@/components/ui';
@@ -75,6 +75,7 @@ export default async function Setup() {
 
   const keys = await db.select().from(schema.apiKeys).orderBy(desc(schema.apiKeys.createdAt));
   const slip = await getPackingSlipTemplate();
+  const foundryOn = await foundryEmailOn();
   const [latest] = await db.select({ id: ordersTable.id, name: ordersTable.name }).from(ordersTable).orderBy(desc(ordersTable.placedAt)).limit(1);
   return (
     <main className="page narrow">
@@ -92,6 +93,20 @@ export default async function Setup() {
           </tbody>
         </table>
       </div>
+      {emailMethod() && (
+        <section className="sec" style={{ marginTop: 20 }} id="email">
+          <h4>Email</h4>
+          <div className="kv"><span>Emails to the foundry ({process.env.FOUNDRY_NOTIFY_EMAIL || 'not set'})</span>
+            {foundryOn ? <><Pill tone="ok">On</Pill> New orders, reminders, the morning deadline list, invoice and payment notes are emailed.</>
+              : <><Pill tone="mute">Off</Pill> Nothing is emailed to the foundry. Everything is still written in the order history.</>}</div>
+          <div className="btns" style={{ marginTop: 10 }}>
+            <ActButton className="btn ghost sm" action={sendTestEmail}>Send a test email to HQ ({process.env.HQ_NOTIFY_EMAIL || 'not set'})</ActButton>
+            {foundryOn
+              ? <ActButton className="btn ghost sm" action={setFoundryEmails.bind(null, false)}>Switch foundry emails off</ActButton>
+              : <ActButton className="btn ghost sm" action={setFoundryEmails.bind(null, true)} confirm={`Start emailing the foundry at ${process.env.FOUNDRY_NOTIFY_EMAIL || '(not set)'}? They will get new orders, reminders and a morning deadline list.`}>Switch foundry emails on</ActButton>}
+          </div>
+        </section>
+      )}
       {wa && (
         <section className="sec" style={{ marginTop: 20 }} id="whatsapp">
           <h4>WhatsApp number details</h4>

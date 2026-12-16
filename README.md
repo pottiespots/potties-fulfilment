@@ -179,6 +179,8 @@ Gmail allows about 500 emails a day.
 
 Who gets what: `FOUNDRY_NOTIFY_EMAIL`, `HQ_NOTIFY_EMAIL`, `LL_ORDER_EMAIL` (several addresses: separate with commas). Optional `EMAIL_REPLY_TO`. Redeploy after changing settings; **Logins → Check connections → Email** then says whether the login works.
 
+**Foundry emails are off until you switch them on** (Logins → Check connections → Email). While off, nothing is emailed to the foundry; the order history still records everything. The same box has **Send a test email to HQ**, which only goes to `HQ_NOTIFY_EMAIL`.
+
 ## Customers (CRM)
 
 **Customers** lists everyone who ordered on Shopify or wrote on WhatsApp, one record per person (matched by phone number, then email). Each customer page shows their orders, the WhatsApp conversation with a reply box, an email form with ready-made texts filled in from their order, every email sent, and a private HQ note. Filters: waiting for reply, open orders, on WhatsApp, no order yet, repeat customers.

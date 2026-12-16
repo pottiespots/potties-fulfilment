@@ -1,5 +1,7 @@
 import 'server-only';
 import nodemailer from 'nodemailer';
+import { eq } from 'drizzle-orm';
+import { db, schema } from '@/lib/db';
 
 // Email, two ways (whichever is set up in Netlify; Gmail wins if both are):
 //  1. Gmail (or any SMTP): SMTP_USER + SMTP_PASS (a Google "app password"). No DNS changes needed.
@@ -84,8 +86,18 @@ export async function verifyEmail(): Promise<{ ok: boolean; detail: string }> {
 
 const app = () => process.env.APP_URL || process.env.URL || 'http://localhost:3000';
 
-export const notifyFoundry = (subject: string, body: string, path = '/f') =>
-  sendEmail(process.env.FOUNDRY_NOTIFY_EMAIL, subject, `${body}\n\nOpen the order desk: ${app()}${path}`);
+// Emails to the foundry stay off until HQ switches them on (Logins → Check connections → Email),
+// so testing never sends them anything by accident. While off, the order history still records everything.
+export const FOUNDRY_EMAIL_KEY = 'foundry_email_on';
+export async function foundryEmailOn() {
+  const [row] = await db.select().from(schema.settings).where(eq(schema.settings.key, FOUNDRY_EMAIL_KEY));
+  return row?.value === '1';
+}
+
+export async function notifyFoundry(subject: string, body: string, path = '/f'): Promise<EmailResult> {
+  if (!(await foundryEmailOn())) return { sent: false, reason: 'emails to the foundry are switched off (Logins → Check connections → Email)' };
+  return sendEmail(process.env.FOUNDRY_NOTIFY_EMAIL, subject, `${body}\n\nOpen the order desk: ${app()}${path}`);
+}
 
 export const notifyHQ = (subject: string, body: string, path = '/hq') =>
   sendEmail(process.env.HQ_NOTIFY_EMAIL, subject, `${body}\n\nOpen the order desk: ${app()}${path}`);
