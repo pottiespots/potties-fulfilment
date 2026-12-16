@@ -6,6 +6,7 @@ import { getOrder, listOrders } from '@/lib/data';
 import { loadCustomer, loadCustomers, matchesCustomer, type Customer } from '@/lib/crm';
 import { STAGE_LABEL, urgency } from '@/lib/rules';
 import type { Stage } from '@/lib/db/schema';
+import { loadStock } from '@/lib/stock';
 
 // Read-only access for Claude (or another assistant) with an access key from Logins → Check connections.
 //   GET /api/claude                     what is available
@@ -16,6 +17,7 @@ import type { Stage } from '@/lib/db/schema';
 //   GET /api/claude/customers/<key>     orders, WhatsApp and email history, note
 //   GET /api/claude/whatsapp?waiting=1  chats
 //   GET /api/claude/invoices?unpaid=1   supplier invoices
+//   GET /api/claude/stock               all stock, checked against Shopify
 // Nothing here can change, send or delete anything.
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +37,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ path?: string[]
   const u = new URL(req.url);
   const now = new Date();
 
-  if (!what) return json({ scope: key.scope, endpoints: ['overview', 'orders', 'orders/<name or id>', 'customers', 'customers/<key>', 'whatsapp', 'invoices'] });
+  if (!what) return json({ scope: key.scope, endpoints: ['overview', 'orders', 'orders/<name or id>', 'customers', 'customers/<key>', 'whatsapp', 'invoices', 'stock'] });
 
   if (what === 'overview') {
     const [orders, chats, unpaid] = await Promise.all([
@@ -113,6 +115,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ path?: string[]
       .where(u.searchParams.get('unpaid') === '1' ? isNull(schema.supplierInvoices.paidAt) : undefined)
       .orderBy(desc(schema.supplierInvoices.issuedAt)).limit(200);
     return json(rows.map((i) => ({ supplier: i.supplierLabel ?? i.supplier, number: i.number, amountRands: rands(i.amountCents), issuedAt: i.issuedAt, dueAt: i.dueAt, paidAt: i.paidAt, paidRands: rands(i.paidAmountCents) })));
+  }
+
+  if (what === 'stock') {
+    const { rows, shopify, missingInDashboard } = await loadStock();
+    return json({
+      shopifyCheckedAt: shopify.at, shopifyError: shopify.error,
+      products: rows.map((r) => ({ sku: r.sku, name: r.name, category: r.category, forSale: r.forSale, location: r.location, note: r.note,
+        onHand: r.onHand, beingCast: r.inProduction, onOrder: r.onOrder, reservedForOrders: r.allocated, available: r.available,
+        valueRands: rands(r.value), shopify: r.shopify })),
+      inShopifyNotInDashboard: missingInDashboard,
+    });
   }
 
   return json({ error: `Unknown: ${what}` }, 404);

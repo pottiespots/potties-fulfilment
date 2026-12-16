@@ -266,7 +266,10 @@ export async function setPOStatus(poId: string, _p: Res, fd: FormData): Promise<
   if (status === 'DELIVERED') {
     const lines = await db.select().from(schema.purchaseOrderLines).where(eq(schema.purchaseOrderLines.purchaseOrderId, poId));
     await db.transaction(async (tx) => {
-      for (const l of lines) await tx.update(schema.products).set({ onHand: sql`${schema.products.onHand} + ${l.quantity}` }).where(eq(schema.products.id, l.productId));
+      for (const l of lines) {
+        const [p] = await tx.update(schema.products).set({ onHand: sql`${schema.products.onHand} + ${l.quantity}` }).where(eq(schema.products.id, l.productId)).returning({ onHand: schema.products.onHand });
+        if (p) await tx.insert(schema.stockMoves).values({ productId: l.productId, delta: l.quantity, onHandAfter: p.onHand, reason: `PO ${po.number} received`, by: actorLabel(u) });
+      }
       await tx.update(schema.purchaseOrders).set({ status: 'DELIVERED', receivedAt: new Date() }).where(eq(schema.purchaseOrders.id, poId));
     });
     await logEvent({ purchaseOrderId: poId, userId: u.id, actor: actorLabel(u), text: `${po.number} received. Stock updated` });
@@ -279,23 +282,42 @@ export async function setPOStatus(poId: string, _p: Res, fd: FormData): Promise<
 
 // ---------------- stock ----------------
 export async function saveProduct(productId: string, _p: Res, fd: FormData): Promise<Res> {
-  await requireHQ();
+  const u = await requireHQ();
   const n = (k: string) => { const v = fd.get(k); return v === null || v === '' ? undefined : Math.max(0, Math.floor(Number(v))); };
+  const [before] = await db.select().from(schema.products).where(eq(schema.products.id, productId));
+  if (!before) return { error: 'Product not found.' };
+  const onHand = n('onHand');
   await db.update(schema.products).set({
-    onHand: n('onHand'), reorderLevel: n('reorderLevel'), inProduction: n('inProduction'),
+    onHand, reorderLevel: n('reorderLevel'), inProduction: n('inProduction'),
     ...(fd.get('unitCost') !== null && fd.get('unitCost') !== '' ? { unitCostCents: cents(fd.get('unitCost')) } : {}),
   }).where(eq(schema.products.id, productId));
+  if (onHand !== undefined && onHand !== before.onHand) {
+    const reason = String(fd.get('reason') ?? '').trim() || 'Stock take';
+    await db.insert(schema.stockMoves).values({ productId, delta: onHand - before.onHand, onHandAfter: onHand, reason, by: actorLabel(u) });
+  }
   return done('Stock saved');
 }
 
 export async function createProduct(_p: Res, fd: FormData): Promise<Res> {
-  await requireHQ();
+  const u = await requireHQ();
   const name = String(fd.get('name') ?? '').trim(), sku = String(fd.get('sku') ?? '').trim().toUpperCase();
-  const supplier = String(fd.get('supplier')) === 'LL' ? 'LL' : 'FOUNDRY';
+  const sup = String(fd.get('supplier'));
+  const supplier = sup === 'LL' ? 'LL' : sup === 'OTHER' ? 'OTHER' : 'FOUNDRY';
+  const cat = String(fd.get('category') ?? '');
+  const category = ['pot', 'cover', 'accessory', 'other'].includes(cat) ? cat : supplier === 'LL' ? 'cover' : 'pot';
   if (!name || !sku) return { error: 'Enter a name and SKU. Use the same SKU as in Shopify.' };
-  const exists = await db.select({ id: schema.products.id }).from(schema.products).where(eq(schema.products.sku, sku));
-  if (exists.length) return { error: 'That SKU already exists.' };
-  await db.insert(schema.products).values({ name, sku, supplier, unitCostCents: cents(fd.get('unitCost')), reorderLevel: Number(fd.get('reorderLevel')) || 0 });
+  const exists = await db.select({ id: schema.products.id, active: schema.products.active }).from(schema.products).where(eq(schema.products.sku, sku));
+  if (exists.length) {
+    if (exists[0].active) return { error: 'That SKU already exists.' };
+    await db.update(schema.products).set({ active: true }).where(eq(schema.products.id, exists[0].id));
+    return done(`${sku} was hidden; it is back on the stock list`);
+  }
+  const onHand = Math.max(0, Math.floor(Number(fd.get('onHand')) || 0));
+  const [p] = await db.insert(schema.products).values({
+    name, sku, supplier, category, unitCostCents: cents(fd.get('unitCost')), reorderLevel: Number(fd.get('reorderLevel')) || 0, onHand,
+    forSale: fd.get('forSale') !== 'no', location: String(fd.get('location') ?? '').trim() || null, note: String(fd.get('note') ?? '').trim() || null,
+  }).returning({ id: schema.products.id });
+  if (onHand) await db.insert(schema.stockMoves).values({ productId: p.id, delta: onHand, onHandAfter: onHand, reason: 'Added to stock list', by: actorLabel(u) });
   return done(`${name} added`);
 }
 

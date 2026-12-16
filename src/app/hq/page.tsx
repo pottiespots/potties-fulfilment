@@ -226,7 +226,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   <b>{p.expectedAt ? day(p.expectedAt) : 'No date'}</b><span>{p.number} · {p.lines.map((l) => `${l.quantity} × ${l.product.name}`).join(', ')}</span>
                 </Link>
               )) : <div className="kv">No open purchase orders</div>}
-              <div className="btns" style={{ marginTop: 8 }}><Link className="lnk" href="/hq/ll">LL Manufacturing →</Link><Link className="lnk" href="/hq/stock">Pot stock →</Link></div>
+              <div className="btns" style={{ marginTop: 8 }}><Link className="lnk" href="/hq/ll">LL Manufacturing →</Link><Link className="lnk" href="/hq/stock">Stock →</Link></div>
             </div>
           )}
         </div>

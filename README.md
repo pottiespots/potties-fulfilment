@@ -64,6 +64,7 @@ Since January 2026, Shopify makes new private apps in the **Dev Dashboard**. The
    - Create it from **your own store’s account**. Shopify only lets an app log in like this when the app and the store belong to the same organisation.
 2. In the app’s **Configuration / Versions**, set the Admin API scopes:
    - `read_orders`
+   - `read_products`, `read_inventory` (so **Stock** can check counts against Shopify)
    - `read_merchant_managed_fulfillment_orders`, `write_merchant_managed_fulfillment_orders`
    - `read_fulfillments`, `write_fulfillments`
    - Optional: `read_reports`, so the dashboard can show site visits and conversion rate. Shopify also asks for access to protected customer data for this.
@@ -94,7 +95,7 @@ Emails sent:
 Without email set up, the app still works. Reminders are recorded in the order history only.
 
 ### 6. Your real products
-Under **Pot stock** and **LL Manufacturing**, add your products. Use **the same SKUs as Shopify**: stock reserved for open orders is matched by SKU.
+Under **Stock** (or straight from the “In Shopify, not on this list” box there), add your products. Use **the same SKUs as Shopify**: stock reserved for open orders is matched by SKU.
 
 ## COGS sheet, Google Drive and Gmail sync
 
@@ -182,9 +183,16 @@ Who gets what: `FOUNDRY_NOTIFY_EMAIL`, `HQ_NOTIFY_EMAIL`, `LL_ORDER_EMAIL` (seve
 
 **Customers** lists everyone who ordered on Shopify or wrote on WhatsApp, one record per person (matched by phone number, then email). Each customer page shows their orders, the WhatsApp conversation with a reply box, an email form with ready-made texts filled in from their order, every email sent, and a private HQ note. Filters: waiting for reply, open orders, on WhatsApp, no order yet, repeat customers.
 
+## Stock
+
+**Stock** lists every product in one place, grouped as pots, covers & bags, accessories and other. Each row shows on hand, coming (pots being cast, or LL orders), reserved for open orders, available, and Shopify’s own count.
+- **Shopify check:** ✓ when available matches what Shopify can still sell; red “Shopify N (±diff)” when they differ, with a **Use Shopify count** button for when Shopify is right. It needs the `read_products` and `read_inventory` scopes. Products in Shopify that are missing here show in their own box with an **Add** button.
+- **Not for sale:** set “Sold on Shopify? → No, held stock only” for stock you hold but don’t sell (e.g. the duplicate Prosport set). It is counted in stock but not compared with Shopify.
+- **Every change is logged:** pick a reason (stock take, received, sold outside Shopify, damaged, correction) when you save; receiving a PO logs itself. See **Recent stock changes**.
+
 ## Claude access (read-only key)
 
-To let Claude help run Potties without your password: **Logins → Check connections → Claude access → Make a new key**. Copy the key (shown once) and give it to Claude through the secure credential form (never paste it in a chat). Claude can then read `/api/claude/overview`, `/orders`, `/customers`, `/whatsapp` and `/invoices`. It cannot change, send or delete anything. The page shows when each key was last used; **Revoke** stops it immediately.
+To let Claude help run Potties without your password: **Logins → Check connections → Claude access → Make a new key**. Copy the key (shown once) and give it to Claude through the secure credential form (never paste it in a chat). Claude can then read `/api/claude/overview`, `/orders`, `/customers`, `/whatsapp`, `/invoices` and `/stock`. It cannot change, send or delete anything. The page shows when each key was last used; **Revoke** stops it immediately.
 
 ## Packing slips
 

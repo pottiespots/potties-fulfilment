@@ -130,7 +130,23 @@ export const products = pgTable('products', {
   inProduction: integer('in_production').notNull().default(0), // foundry pots being cast for stock
   reorderLevel: integer('reorder_level').notNull().default(0),
   active: boolean('active').notNull().default(true),
+  // Stock control
+  category: text('category').notNull().default('pot'), // 'pot' | 'cover' | 'accessory' | 'other'
+  forSale: boolean('for_sale').notNull().default(true), // false = held but not sold (yet), e.g. the Prosport duplicate pots
+  location: text('location'), // where it is kept: Foundry, HQ, LL…
+  note: text('note'),
 }, (t) => [uniqueIndex('products_sku_idx').on(t.sku)]);
+
+/** Every change to a product's on-hand count, so stock takes and corrections can be traced. */
+export const stockMoves = pgTable('stock_moves', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+  delta: integer('delta').notNull(),
+  onHandAfter: integer('on_hand_after').notNull(),
+  reason: text('reason').notNull(), // 'Stock take' | 'Received' | 'Damaged' | 'Correction' | 'Matched to Shopify' | 'PO received' …
+  by: text('by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+}, (t) => [index('stock_moves_product_idx').on(t.productId, t.createdAt)]);
 
 export const purchaseOrders = pgTable('purchase_orders', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -274,6 +290,7 @@ export type WaContact = typeof waContacts.$inferSelect;
 export type WaMessage = typeof waMessages.$inferSelect;
 export type CustomerEmail = typeof customerEmails.$inferSelect;
 export type ApiKey = typeof apiKeys.$inferSelect;
+export type StockMove = typeof stockMoves.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type LineItem = typeof lineItems.$inferSelect;
 export type OrderFile = typeof orderFiles.$inferSelect;

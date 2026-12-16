@@ -57,6 +57,13 @@
       "when": 1797423122242,
       "tag": "0007_crm",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797423575986,
+      "tag": "0008_stock_control",
+      "breakpoints": true
     }
   ]
 }
