@@ -83,7 +83,7 @@ If you still have an older custom app with a permanent `shpat_` token, put it in
 
 ### 5. Email notifications (optional, recommended)
 Create a free [Resend](https://resend.com) account and verify your domain. Then set:
-- `RESEND_API_KEY`, `EMAIL_FROM`
+- Email (see **Email** below): `SMTP_USER` + `SMTP_PASS` (Gmail), or `RESEND_API_KEY` + `EMAIL_FROM`
 - `HQ_NOTIFY_EMAIL`, `FOUNDRY_NOTIFY_EMAIL`
 - `LL_ORDER_EMAIL` (purchase orders are emailed to LL)
 
@@ -163,6 +163,28 @@ It uses Meta's official **WhatsApp Business Cloud API**.
 11. **Check:** open **Logins → Check connections**. WhatsApp should show *Connected to +27 …* with the number of approved templates. Send a WhatsApp to your business number from another phone; it should appear in the inbox within a few seconds.
 
 Customer photos and voice notes are copied into the app's own storage the first time they are opened, because Meta deletes media after 30 days.
+
+## Email
+
+The dashboard emails the foundry (new orders, chase reminders, invoices), HQ, LL Manufacturing and, from **Customers**, your customers. Pick one way to send:
+
+**Gmail (simplest, no DNS changes)**
+1. Sign in to the Gmail account the emails should come from. Turn on 2-Step Verification if it is off (myaccount.google.com → Security).
+2. Open https://myaccount.google.com/apppasswords, make an app password called `Order Desk`, and copy the 16 letters.
+3. In Netlify add `SMTP_USER` (the Gmail address) and `SMTP_PASS` (the 16 letters, tick "Contains secret values"). Optional: `EMAIL_FROM=Potties <that Gmail address>` to set the name people see.
+Gmail allows about 500 emails a day.
+
+**Resend (emails from @pottiespots.co.za)**: add the domain at resend.com, put its DNS records where the domain is managed, then set `RESEND_API_KEY` and `EMAIL_FROM=Potties <orders@pottiespots.co.za>`.
+
+Who gets what: `FOUNDRY_NOTIFY_EMAIL`, `HQ_NOTIFY_EMAIL`, `LL_ORDER_EMAIL` (several addresses: separate with commas). Optional `EMAIL_REPLY_TO`. Redeploy after changing settings; **Logins → Check connections → Email** then says whether the login works.
+
+## Customers (CRM)
+
+**Customers** lists everyone who ordered on Shopify or wrote on WhatsApp, one record per person (matched by phone number, then email). Each customer page shows their orders, the WhatsApp conversation with a reply box, an email form with ready-made texts filled in from their order, every email sent, and a private HQ note. Filters: waiting for reply, open orders, on WhatsApp, no order yet, repeat customers.
+
+## Claude access (read-only key)
+
+To let Claude help run Potties without your password: **Logins → Check connections → Claude access → Make a new key**. Copy the key (shown once) and give it to Claude through the secure credential form (never paste it in a chat). Claude can then read `/api/claude/overview`, `/orders`, `/customers`, `/whatsapp` and `/invoices`. It cannot change, send or delete anything. The page shows when each key was last used; **Revoke** stops it immediately.
 
 ## Packing slips
 

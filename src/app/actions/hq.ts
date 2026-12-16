@@ -49,8 +49,9 @@ export async function chaseFoundry(orderId: string): Promise<Res> {
   const u = await requireHQ();
   const o = await getOrder(orderId, 'HQ'); if (!o) return { error: 'Order not found.' };
   const r = await notifyFoundry(`Reminder: ${o.name}`, `Potties HQ is asking for an update on ${o.name} (${STAGE_LABEL[o.stage]}). Ship by ${dayTime(o.shipBy)}.`, `/f/orders/${orderId}`);
-  await logEvent({ orderId, userId: u.id, actor: actorLabel(u), text: r.sent ? 'Reminder emailed to foundry' : 'Reminder logged (email not configured)' });
-  return done(r.sent ? 'Reminder sent to the foundry' : 'Reminder logged. Email is not set up yet.');
+  await logEvent({ orderId, userId: u.id, actor: actorLabel(u), text: r.sent ? 'Reminder emailed to foundry' : `Reminder logged, not emailed (${r.reason ?? 'email failed'})` });
+  const res = done('Reminder sent to the foundry');
+  return r.sent ? res : { error: `Reminder logged, but not emailed: ${r.reason ?? 'email failed'}` };
 }
 
 export async function approveProof(orderId: string): Promise<Res> {

@@ -223,6 +223,42 @@ export const syncRuns = pgTable('sync_runs', {
   createdAt: ts('created_at').notNull().defaultNow(),
 });
 
+/** CRM: emails sent to a customer from the dashboard. customerKey is the CRM key ("p:27821234567" or "e:name@x.com"). */
+export const customerEmails = pgTable('customer_emails', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  customerKey: text('customer_key').notNull(),
+  orderId: uuid('order_id').references(() => orders.id, { onDelete: 'set null' }),
+  to: text('to').notNull(),
+  subject: text('subject').notNull(),
+  body: text('body').notNull(),
+  status: text('status').notNull(), // 'sent' | 'failed' | 'not_configured'
+  error: text('error'),
+  sentBy: text('sent_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+}, (t) => [index('customer_emails_key_idx').on(t.customerKey, t.createdAt)]);
+
+/** CRM: a free-text note per customer (HQ only). */
+export const customerNotes = pgTable('customer_notes', {
+  customerKey: text('customer_key').primaryKey(),
+  note: text('note').notNull(),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+/** Access keys for automations such as Claude. Only a SHA-256 hash is stored; the key is shown once. */
+export const apiKeys = pgTable('api_keys', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  prefix: text('prefix').notNull(), // first characters, to recognise the key
+  hash: text('hash').notNull(),
+  scope: text('scope').notNull().default('read'), // 'read' for now
+  createdBy: text('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  lastUsedAt: ts('last_used_at'),
+  lastUsedPath: text('last_used_path'),
+  revokedAt: ts('revoked_at'),
+}, (t) => [uniqueIndex('api_keys_hash_idx').on(t.hash)]);
+
 /** Simple key/value settings (e.g. the Shopify packing slip template). */
 export const settings = pgTable('settings', {
   key: text('key').primaryKey(),
@@ -236,6 +272,8 @@ export type ShopifyOrderData = { billingAddress?: ShopifyAddress | null; shippin
 export type User = typeof users.$inferSelect;
 export type WaContact = typeof waContacts.$inferSelect;
 export type WaMessage = typeof waMessages.$inferSelect;
+export type CustomerEmail = typeof customerEmails.$inferSelect;
+export type ApiKey = typeof apiKeys.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type LineItem = typeof lineItems.$inferSelect;
 export type OrderFile = typeof orderFiles.$inferSelect;

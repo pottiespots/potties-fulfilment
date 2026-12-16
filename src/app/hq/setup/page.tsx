@@ -1,8 +1,11 @@
 import { desc, sql } from 'drizzle-orm';
 import { requireRole } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { db, schema } from '@/lib/db';
+import { dayTime } from '@/lib/format';
 import { syncRuns } from '@/lib/db/schema';
 import { gql, shopifyConfigured } from '@/lib/shopify';
+import { emailMethod, verifyEmail } from '@/lib/notify';
+import { makeAccessKey, revokeAccessKey } from '@/app/actions/access';
 import { listTemplates, waFindWaba, waPhoneInfo, waWebhookSubscribed, webhookLog, type WaPhoneInfo } from '@/lib/whatsapp';
 import { subscribeWhatsAppWebhooks } from '@/app/actions/whatsapp';
 import { Pill } from '@/components/ui';
@@ -33,9 +36,13 @@ export default async function Setup() {
   checks.push(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
     ? { name: 'File storage', ok: true, detail: `Supabase bucket “${process.env.SUPABASE_BUCKET || 'fulfilment'}”` }
     : { name: 'File storage', ok: !(process.env.VERCEL || process.env.NETLIFY) ? null : false, detail: (process.env.VERCEL || process.env.NETLIFY) ? 'Not set: photos and invoices can’t be uploaded' : 'Local disk (development only)', fix: 'Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.' });
-  checks.push(process.env.RESEND_API_KEY
-    ? { name: 'Email', ok: true, detail: `Foundry: ${process.env.FOUNDRY_NOTIFY_EMAIL || 'not set'} · HQ: ${process.env.HQ_NOTIFY_EMAIL || 'not set'} · LL: ${process.env.LL_ORDER_EMAIL || 'not set'}` }
-    : { name: 'Email', ok: null, detail: 'Off. Reminders are only written in the order history.', fix: 'Optional: add RESEND_API_KEY and the notify emails.' });
+  {
+    const em = await verifyEmail();
+    const who = `Foundry: ${process.env.FOUNDRY_NOTIFY_EMAIL || 'not set'} · HQ: ${process.env.HQ_NOTIFY_EMAIL || 'not set'} · LL: ${process.env.LL_ORDER_EMAIL || 'not set'}`;
+    checks.push(!emailMethod()
+      ? { name: 'Email', ok: null, detail: 'Off. Reminders are only written in the order history.', fix: 'Add SMTP_USER + SMTP_PASS (Gmail app password), or RESEND_API_KEY, and the notify emails. See README → Email.' }
+      : { name: 'Email', ok: em.ok, detail: `${em.detail} · ${who}`, fix: em.ok ? undefined : 'Fix the email settings in Netlify and redeploy.' });
+  }
   checks.push(process.env.CRON_SECRET
     ? { name: 'Daily reminders', ok: true, detail: 'Runs at 07:00 Mon–Sat (also keeps the free Supabase project awake)' }
     : { name: 'Daily reminders', ok: false, detail: 'CRON_SECRET not set, so the morning job is switched off', fix: 'Add CRON_SECRET (any long random text) in your hosting settings.' });
@@ -66,6 +73,7 @@ export default async function Setup() {
   }
   checks.push({ name: 'Proof approval before tracking', ok: null, detail: process.env.REQUIRE_HQ_PROOF_APPROVAL === 'true' ? 'Required' : 'Not required (HQ approval is a reminder only)' });
 
+  const keys = await db.select().from(schema.apiKeys).orderBy(desc(schema.apiKeys.createdAt));
   const slip = await getPackingSlipTemplate();
   const [latest] = await db.select({ id: ordersTable.id, name: ordersTable.name }).from(ordersTable).orderBy(desc(ordersTable.placedAt)).limit(1);
   return (
@@ -108,6 +116,28 @@ export default async function Setup() {
           )}
         </section>
       )}
+      <section className="sec" style={{ marginTop: 20 }} id="claude">
+        <h4>Claude access</h4>
+        <p className="sub2" style={{ marginTop: 0 }}>A key lets Claude <b>read</b> orders, customers, WhatsApp chats and invoices to help you, without your login. It cannot change, send or delete anything. Each key is shown once, and you can revoke it here at any time.</p>
+        {keys.length > 0 && (
+          <div className="tbl-wrap"><table className="otbl">
+            <thead><tr><th>Name</th><th>Key</th><th>Made</th><th>Last used</th><th /></tr></thead>
+            <tbody>{keys.map((k) => (
+              <tr key={k.id}>
+                <td>{k.name}<br /><span className="sub2">read only</span></td>
+                <td><code>{k.prefix}…</code></td>
+                <td>{dayTime(k.createdAt)}<br /><span className="sub2">{k.createdBy}</span></td>
+                <td>{k.lastUsedAt ? <>{dayTime(k.lastUsedAt)}<br /><span className="sub2">{k.lastUsedPath}</span></> : <span className="sub2">Never</span>}</td>
+                <td>{k.revokedAt ? <Pill tone="mute">Revoked</Pill> : <ActButton className="btn ghost sm" action={revokeAccessKey.bind(null, k.id)} confirm="Revoke this key? Anything using it stops working.">Revoke</ActButton>}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        )}
+        <ActForm action={makeAccessKey}>
+          <div className="btns"><input className="search" name="name" defaultValue="Claude" aria-label="Key name" style={{ width: 'auto' }} /><Submit className="btn ghost sm">Make a new key</Submit></div>
+        </ActForm>
+      </section>
+
       <section className="sec" style={{ marginTop: 20 }} id="packing-slip">
         <h4>Packing slip template {slip.custom ? <Pill tone="ok">Your Shopify template</Pill> : <Pill>Shopify standard</Pill>}</h4>
         <p className="kv" style={{ marginTop: 0 }}>

@@ -594,3 +594,11 @@ ul.notes{margin:0;padding-left:18px;font-size:13px;color:var(--muted);display:gr
 .wa-items{overflow-x:hidden}
 @media (max-width:900px){.wa-grid{grid-template-columns:minmax(0,1fr)}}
 .wa-tplbox{max-height:48%;overflow-y:auto}
+
+/* CRM */
+.crm-msgs{display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto;margin-bottom:10px;padding:4px}
+.crm-msg{max-width:80%;padding:6px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--line);white-space:pre-wrap;word-break:break-word;align-self:flex-start}
+.crm-msg.out{align-self:flex-end;background:#dcf2d0;border-color:transparent}
+:root.dark .crm-msg.out{background:#24402a}
+.crm-body{white-space:pre-wrap;font:inherit;margin:6px 0 10px}
+@media (max-width:1400px) and (min-width:641px){.top{gap:8px 10px}.top .tab{padding-inline:5px;font-size:13.5px}.brand{font-size:24px}}

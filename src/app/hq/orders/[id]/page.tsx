@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { customerHref, keyForEmail, keyForPhone } from '@/lib/crm-core';
 import { notFound } from 'next/navigation';
 import { requireRole } from '@/lib/auth';
 import { eq, or } from 'drizzle-orm';
@@ -109,7 +110,7 @@ export default async function HQOrder({ params }: { params: Promise<{ id: string
       <Link href="/hq/orders" className="back">← Foundry orders</Link>
       <div className="ohead">
         <div><h1>{o.name} · {o.customerName}</h1><div className="sub">Placed {dayTime(o.placedAt)}{o.email ? ` · ${o.email}` : ''}</div></div>
-        <div className="btns">{waChat && <Link className="btn ghost sm" href={`/hq/whatsapp?c=${waChat.waId}`}>WhatsApp chat{waChat.unread ? ` (${waChat.unread})` : ''}</Link>}{shopify && <a className="btn ghost sm" href={shopify} target="_blank" rel="noreferrer">Open in Shopify</a>}<a className="btn ghost sm" href={`/api/orders/${o.id}/packing-slip`} target="_blank" rel="noreferrer">Packing slip</a></div>
+        <div className="btns"><Link className="btn ghost sm" href={customerHref(phoneId ? keyForPhone(phoneId) : o.email ? keyForEmail(o.email) : `o:${o.id}`)}>Customer</Link>{waChat && <Link className="btn ghost sm" href={`/hq/whatsapp?c=${waChat.waId}`}>WhatsApp chat{waChat.unread ? ` (${waChat.unread})` : ''}</Link>}{shopify && <a className="btn ghost sm" href={shopify} target="_blank" rel="noreferrer">Open in Shopify</a>}<a className="btn ghost sm" href={`/api/orders/${o.id}/packing-slip`} target="_blank" rel="noreferrer">Packing slip</a></div>
       </div>
       <Stepper stage={o.stage} />
 
