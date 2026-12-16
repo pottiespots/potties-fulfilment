@@ -132,6 +132,7 @@ export const products = pgTable('products', {
   active: boolean('active').notNull().default(true),
   // Stock control
   category: text('category').notNull().default('pot'), // 'pot' | 'cover' | 'accessory' | 'other'
+  madeToOrder: boolean('made_to_order').notNull().default(false), // true = cast per order (pots): no stock is kept, so no stock count or Shopify check
   forSale: boolean('for_sale').notNull().default(true), // false = held but not sold (yet), e.g. the Prosport duplicate pots
   location: text('location'), // where it is kept: Foundry, HQ, LL…
   note: text('note'),

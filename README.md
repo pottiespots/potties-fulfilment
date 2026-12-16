@@ -187,8 +187,10 @@ Who gets what: `FOUNDRY_NOTIFY_EMAIL`, `HQ_NOTIFY_EMAIL`, `LL_ORDER_EMAIL` (seve
 
 ## Stock
 
+**Pots are made to order**: an order is cast, not taken from stock, so pots keep no stock count and are not compared with Shopify; the page shows how many are “to cast” for open orders. Only physical stock is counted: bags, covers, and pots you really hold (e.g. the duplicate Prosport set, marked “not for sale”). Kept stock comes off on-hand automatically when an order ships (logged as “Shipped #PT…”). Change a product’s **Stock type** under Edit details.
+
 **Stock** lists every product in one place, grouped as pots, covers & bags, accessories and other. Each row shows on hand, coming (pots being cast, or LL orders), reserved for open orders, available, and Shopify’s own count.
-- **Shopify check:** ✓ when available matches what Shopify can still sell; red “Shopify N (±diff)” when they differ, with a **Use Shopify count** button for when Shopify is right. It needs the `read_products` and `read_inventory` scopes. Products in Shopify that are missing here show in their own box with an **Add** button.
+- **Shopify check (kept stock only):** ✓ when available matches what Shopify can still sell; red “Shopify N (±diff)” when they differ, with a **Use Shopify count** button for when Shopify is right. It needs the `read_products` and `read_inventory` scopes. Products in Shopify that are missing here show in their own box with an **Add** button.
 - **Not for sale:** set “Sold on Shopify? → No, held stock only” for stock you hold but don’t sell (e.g. the duplicate Prosport set). It is counted in stock but not compared with Shopify.
 - **Every change is logged:** pick a reason (stock take, received, sold outside Shopify, damaged, correction) when you save; receiving a PO logs itself. See **Recent stock changes**.
 

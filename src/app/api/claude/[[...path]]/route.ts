@@ -123,7 +123,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ path?: string[]
       shopifyCheckedAt: shopify.at, shopifyError: shopify.error,
       products: rows.map((r) => ({ sku: r.sku, name: r.name, category: r.category, forSale: r.forSale, location: r.location, note: r.note,
         onHand: r.onHand, beingCast: r.inProduction, onOrder: r.onOrder, reservedForOrders: r.allocated, available: r.available,
-        valueRands: rands(r.value), shopify: r.shopify })),
+        madeToOrder: r.madeToOrder, toCastForOrders: r.toMake, valueRands: rands(r.value), shopify: r.shopify })),
       inShopifyNotInDashboard: missingInDashboard,
     });
   }

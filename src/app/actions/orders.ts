@@ -12,6 +12,7 @@ import { KIND_LABEL } from '@/lib/labels';
 import { checkUpload, putFile, removeFile, storageKey } from '@/lib/storage';
 import { checkTrackingEmail, pushTracking, shopifyConfigured, type TrackingEmailStatus } from '@/lib/shopify';
 import { notifyHQ } from '@/lib/notify';
+import { takeStockForShipment } from '@/lib/stock';
 import { dayTime } from '@/lib/format';
 
 export type Res = { ok?: string; error?: string } | null;
@@ -149,6 +150,7 @@ export async function addTracking(orderId: string, _p: Res, fd: FormData): Promi
   } else if (o.shopifyId) {
     syncError = 'Shopify is not connected yet.';
   }
+  const wasShipped = ['SHIPPED', 'DELIVERED'].includes(o.stage);
   await touch(o.id, {
     stage: 'SHIPPED', shippedAt: new Date(), trackingCompany: company, trackingNumber: number, courier: company,
     shopifyFulfillmentId: fulfillmentId, shopifySyncError: syncError,
@@ -156,6 +158,10 @@ export async function addTracking(orderId: string, _p: Res, fd: FormData): Promi
   });
   await logEvent({ orderId: o.id, userId: u.id, actor: actorLabel(u), kind: 'status',
     text: `Collected by ${company}. Tracking ${number}${fulfillmentId ? ' sent to Shopify' : ''}` });
+  if (!wasShipped) {
+    try { await takeStockForShipment(o.id, o.name, actorLabel(u)); }
+    catch (e) { await logEvent({ orderId: o.id, actor: 'Stock', text: `Stock not updated for this shipment: ${(e as Error).message}`, internal: true }); }
+  }
   if (emailStatus === 'no_email') {
     await logEvent({ orderId: o.id, actor: 'Shopify', text: 'No email address on this Shopify order, so the customer was not emailed their tracking.', internal: true });
     await notifyHQ(`${o.name}: customer has no email for tracking`, `Shopify has no email address for ${o.customerName}, so they did not get the tracking email.\nTracking: ${company} ${number}${o.phone ? `\nPhone: ${o.phone}` : ''}`, `/hq/orders/${o.id}`);

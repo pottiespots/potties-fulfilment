@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAgainstShopify, guessCategory, indexShopify, shopifyOnly, type ShopifyVariant } from './stock-core';
+import { checkAgainstShopify, guessCategory, indexShopify, shipmentTakes, shopifyOnly, stockFigures, type ShopifyVariant } from './stock-core';
 
 const v = (sku: string, available: number | null, p: Partial<ShopifyVariant> = {}): ShopifyVariant => ({ sku, title: sku, available, tracked: true, status: 'ACTIVE', ...p });
 const item = (sku: string, available: number, forSale = true) => ({ id: sku, sku, name: sku, available, forSale });
@@ -28,5 +28,20 @@ describe('guessCategory', () => {
     expect(guessCategory('Canvas potjie cover')).toBe('cover');
     expect(guessCategory('Lid lifter')).toBe('accessory');
     expect(guessCategory('Gift card')).toBe('other');
+  });
+});
+
+describe('made to order', () => {
+  const idx = indexShopify([{ sku: 'POT-2', title: 'No 2', available: 37, tracked: true, status: 'ACTIVE' }]);
+  it('never compares a made-to-order pot with Shopify', () =>
+    expect(checkAgainstShopify({ id: 'a', sku: 'POT-2', name: 'x', available: 0, forSale: true, madeToOrder: true }, idx)).toEqual({ state: 'made_to_order' }));
+  it('orders for a made-to-order pot are to cast, not taken from stock', () =>
+    expect(stockFigures({ onHand: 0, madeToOrder: true, forSale: true }, 3)).toEqual({ reserved: 0, toMake: 3, available: 0 }));
+  it('kept stock is reserved by open orders', () =>
+    expect(stockFigures({ onHand: 10, madeToOrder: false, forSale: true }, 3)).toEqual({ reserved: 3, toMake: 0, available: 7 }));
+  it('a shipped order takes bags off stock but not made-to-order pots', () => {
+    const t = shipmentTakes([{ sku: 'pot-2', quantity: 1 }, { sku: 'BAG', quantity: 2 }, { sku: 'BAG', quantity: 1 }, { sku: null, quantity: 1 }],
+      [{ id: 'p', sku: 'POT-2', madeToOrder: true, forSale: true }, { id: 'b', sku: 'BAG', madeToOrder: false, forSale: true }]);
+    expect([...t]).toEqual([['b', 3]]);
   });
 });

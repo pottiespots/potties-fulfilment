@@ -315,7 +315,7 @@ export async function createProduct(_p: Res, fd: FormData): Promise<Res> {
   const onHand = Math.max(0, Math.floor(Number(fd.get('onHand')) || 0));
   const [p] = await db.insert(schema.products).values({
     name, sku, supplier, category, unitCostCents: cents(fd.get('unitCost')), reorderLevel: Number(fd.get('reorderLevel')) || 0, onHand,
-    forSale: fd.get('forSale') !== 'no', location: String(fd.get('location') ?? '').trim() || null, note: String(fd.get('note') ?? '').trim() || null,
+    forSale: fd.get('forSale') !== 'no', madeToOrder: fd.get('stockType') === 'mto' || (!fd.get('stockType') && category === 'pot' && fd.get('forSale') !== 'no'), location: String(fd.get('location') ?? '').trim() || null, note: String(fd.get('note') ?? '').trim() || null,
   }).returning({ id: schema.products.id });
   if (onHand) await db.insert(schema.stockMoves).values({ productId: p.id, delta: onHand, onHandAfter: onHand, reason: 'Added to stock list', by: actorLabel(u) });
   return done(`${name} added`);

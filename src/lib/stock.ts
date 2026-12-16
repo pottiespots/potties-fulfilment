@@ -1,9 +1,9 @@
 import 'server-only';
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db, schema } from './db';
 import { allocatedBySku, purchaseOrdersFull } from './data';
 import { gql, shopifyConfigured } from './shopify';
-import { checkAgainstShopify, indexShopify, shopifyOnly, type ShopifyCheck, type ShopifyVariant } from './stock-core';
+import { checkAgainstShopify, indexShopify, shipmentTakes, shopifyOnly, stockFigures, type ShopifyCheck, type ShopifyVariant } from './stock-core';
 import type { Product } from './db/schema';
 
 export const CATEGORIES: [string, string][] = [['pot', 'Pots'], ['cover', 'Covers & bags'], ['accessory', 'Accessories'], ['other', 'Other']];
@@ -35,7 +35,7 @@ export async function shopifyStock(force = false): Promise<{ list: ShopifyVarian
   return { list, error: null, at: new Date(cache.at) };
 }
 
-export type StockRow = Product & { allocated: number; available: number; onOrder: number; value: number; shopify: ShopifyCheck | null };
+export type StockRow = Product & { allocated: number; toMake: number; available: number; onOrder: number; value: number; shopify: ShopifyCheck | null };
 
 /** Every product with live figures and the Shopify comparison. */
 export async function loadStock(opts: { refreshShopify?: boolean } = {}) {
@@ -48,12 +48,11 @@ export async function loadStock(opts: { refreshShopify?: boolean } = {}) {
   const idx = indexShopify(shop.list);
   const haveShopify = shop.list.length > 0;
   const rows: StockRow[] = prods.map((p) => {
-    const allocated = alloc.get(p.sku) ?? 0;
+    const f = stockFigures(p, alloc.get(p.sku) ?? 0);
     const onOrder = pos.filter((po) => po.status === 'ORDERED' || po.status === 'IN_PRODUCTION')
       .reduce((s, po) => s + po.lines.filter((l) => l.productId === p.id).reduce((a, l) => a + l.quantity, 0), 0);
-    const available = p.onHand - allocated;
-    return { ...p, allocated, available, onOrder, value: p.onHand * p.unitCostCents,
-      shopify: haveShopify ? checkAgainstShopify({ id: p.id, sku: p.sku, name: p.name, available, forSale: p.forSale }, idx) : null };
+    return { ...p, allocated: f.reserved, toMake: f.toMake, available: f.available, onOrder, value: p.onHand * p.unitCostCents,
+      shopify: haveShopify ? checkAgainstShopify({ id: p.id, sku: p.sku, name: p.name, available: f.available, forSale: p.forSale, madeToOrder: p.madeToOrder }, idx) : null };
   });
   return { rows, shopify: shop, missingInDashboard: haveShopify ? shopifyOnly(shop.list, prods) : [] };
 }
@@ -62,4 +61,17 @@ export async function recentMoves(limit = 30) {
   return db.select({ m: schema.stockMoves, name: schema.products.name, sku: schema.products.sku })
     .from(schema.stockMoves).innerJoin(schema.products, eq(schema.stockMoves.productId, schema.products.id))
     .orderBy(desc(schema.stockMoves.createdAt)).limit(limit);
+}
+
+/** When an order ships, take its kept-in-stock items (bags, covers…) off on-hand and log it. Pots made to order are skipped. */
+export async function takeStockForShipment(orderId: string, orderName: string, by: string) {
+  const lines = await db.select({ sku: schema.lineItems.sku, quantity: schema.lineItems.quantity }).from(schema.lineItems).where(eq(schema.lineItems.orderId, orderId));
+  const skus = [...new Set(lines.map((l) => (l.sku ?? '').trim().toUpperCase()).filter(Boolean))];
+  if (!skus.length) return;
+  const prods = await db.select().from(schema.products).where(and(eq(schema.products.active, true), inArray(sql`upper(${schema.products.sku})`, skus)));
+  for (const [productId, qty] of shipmentTakes(lines, prods)) {
+    const [p] = await db.update(schema.products).set({ onHand: sql`greatest(0, ${schema.products.onHand} - ${qty})` })
+      .where(eq(schema.products.id, productId)).returning({ onHand: schema.products.onHand });
+    if (p) await db.insert(schema.stockMoves).values({ productId, delta: -qty, onHandAfter: p.onHand, reason: `Shipped ${orderName}`, by });
+  }
 }
